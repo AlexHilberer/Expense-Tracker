@@ -22,11 +22,20 @@ class Settings(BaseSettings):
     taxonomy_file: Path = REPO_ROOT / 'taxonomy' / 'categories.yaml'
     store_profiles_dir: Path = REPO_ROOT / 'store_profiles'
     frontend_dist: Path = REPO_ROOT / 'frontend' / 'dist'
+    oidc_issuer: str = ''           # empty = login disabled (dev, tests)
+    oidc_client_id: str = ''
+    oidc_client_secret: str = ''
+    oidc_redirect_uri: str = ''
+    session_secret: str = ''
     match_auto_threshold: float = 0.85
     second_opinion: bool = True     # vision re-read when checks fail
     worker_enabled: bool = True     # run the job worker inside the API process
     worker_poll_seconds: float = 2.0
     examples_per_receipt: int = 1   # learned few-shot examples from verified receipts of the same store
+
+    @property
+    def auth_enabled(self) -> bool:
+        return bool(self.oidc_issuer)
 
     def resolved_storage(self) -> Path:
         p = self.storage_path

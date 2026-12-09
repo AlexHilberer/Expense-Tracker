@@ -17,6 +17,8 @@ def _test_url():
 
 os.environ['DATABASE_URL'] = _test_url()
 os.environ['WORKER_ENABLED'] = 'false'
+for key in ('OIDC_ISSUER', 'OIDC_CLIENT_ID', 'OIDC_CLIENT_SECRET', 'OIDC_REDIRECT_URI', 'SESSION_SECRET'):
+    os.environ[key] = ''  # the real .env must not turn login on
 
 
 @pytest.fixture(scope='session')

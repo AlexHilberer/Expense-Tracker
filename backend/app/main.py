@@ -7,8 +7,10 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import exports, insights, stats, taxonomy, worker
-from .api import router
+from starlette.middleware.sessions import SessionMiddleware
+
+from . import auth, exports, insights, stats, taxonomy, worker
+from .api import public, router
 from .config import get_settings
 from .db import SessionLocal
 
@@ -34,6 +36,13 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title='Expense Tracker', lifespan=lifespan)
+settings = get_settings()
+if settings.auth_enabled and len(settings.session_secret) < 32:
+    raise RuntimeError('SESSION_SECRET (>= 32 chars) is required when OIDC_ISSUER is set')
+app.add_middleware(SessionMiddleware, secret_key=settings.session_secret or 'dev-only-not-secret', max_age=14 * 86400,
+                   same_site='lax', https_only=settings.oidc_redirect_uri.startswith('https://'))
+app.include_router(auth.router)
+app.include_router(public)
 app.include_router(router)
 app.include_router(stats.router)
 app.include_router(exports.router)

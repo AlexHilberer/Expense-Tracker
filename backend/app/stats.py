@@ -7,10 +7,11 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, literal, or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from .auth import require_user
 from .db import get_db
 from .models import Category, ItemDiscount, Product, Receipt, ReceiptItem, Store
 
-router = APIRouter(prefix='/api/stats')
+router = APIRouter(prefix='/api/stats', dependencies=[Depends(require_user)])
 SPECIAL = {'_deposit': 'Pfand (Saldo)', '_unmatched': 'Noch nicht zugeordnet'}
 
 

@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from .auth import require_user
 from . import services, taxonomy
 from .extraction import validate
 from .config import get_settings
@@ -15,7 +16,8 @@ from .db import get_db
 from .models import Category, Document, ExtractionRun, Job, Product, Receipt, ReceiptItem, Store, Upload
 from .storage import LocalStorage
 
-router = APIRouter(prefix='/api')
+router = APIRouter(prefix='/api', dependencies=[Depends(require_user)])
+public = APIRouter(prefix='/api')
 
 
 def storage() -> LocalStorage:
@@ -75,7 +77,7 @@ def documents_json(db: Session, upload_id: int | None):
 
 
 # ---------------------------------------------------------------- uploads & documents
-@router.get('/health')
+@public.get('/health')
 def health(db: Session = Depends(get_db)):
     db.execute(select(1))
     queued = db.scalar(select(func.count()).select_from(Job).where(Job.status.in_(['queued', 'running'])))

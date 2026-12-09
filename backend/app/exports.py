@@ -13,12 +13,13 @@ from fastapi import APIRouter, Depends, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from .auth import require_user
 from . import taxonomy
 from .db import get_db
 from .models import Receipt, ReceiptItem
 from .stats import SPECIAL, _counted, _store_labels, _store_name
 
-router = APIRouter(prefix='/api/export')
+router = APIRouter(prefix='/api/export', dependencies=[Depends(require_user)])
 Level = Literal['items', 'receipts', 'products', 'categories']
 STATUS = {'done': 'fertig', 'needs_review': 'zu prüfen', 'duplicate': 'Duplikat'}
 

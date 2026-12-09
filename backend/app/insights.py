@@ -6,11 +6,12 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from .auth import require_user
 from .db import get_db
 from .models import Receipt, ReceiptItem
 from .stats import _counted, _store_labels, _store_name
 
-router = APIRouter(prefix='/api/stats')
+router = APIRouter(prefix='/api/stats', dependencies=[Depends(require_user)])
 MIN_REGULAR_PURCHASES = 3
 MIN_PRICE_MOVE_PERCENT = 5
 
