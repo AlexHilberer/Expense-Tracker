@@ -1,0 +1,17 @@
+# Overlay: run the app container against the local dev database and the dev receipt files.
+#   docker compose -f docker-compose.yml -f docker-compose.with-dev-db.yml up -d --build
+# Requires the dev DB to be running (docker compose -f docker-compose.dev-db.yml up -d).
+
+services:
+  app:
+    environment:
+      DATABASE_URL: postgresql+psycopg://${DEV_DB_USER:-expenses}:${DEV_DB_PASSWORD:-expenses}@expense-tracker-dev-db:5432/${DEV_DB_NAME:-expenses}
+    user: "${UID:-1000}:${GID:-1000}"
+    volumes:
+      - ./data/receipts:/data/receipts     # same files as the non-container dev setup
+    networks: [default, devdb]
+
+networks:
+  devdb:
+    name: expense-tracker-dev-db_default   # default network of the dev-DB compose project
+    external: true

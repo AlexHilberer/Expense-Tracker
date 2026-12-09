@@ -1,0 +1,29 @@
+# App stack (home server): one container with UI + API + worker. The database is EXTERNAL:
+# DATABASE_URL in .env must be reachable from inside the container (not "localhost").
+#
+#   docker compose up -d --build                     -> http://<server>:8000
+#
+# Local test against the dev DB (docker-compose.dev-db.yml) instead:
+#   docker compose -f docker-compose.yml -f docker-compose.with-dev-db.yml up -d --build
+
+name: expense-tracker
+
+services:
+  app:
+    build: .
+    image: expense-tracker:latest
+    container_name: expense-tracker
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      STORAGE_PATH: /data/receipts
+    ports:
+      - "${APP_BIND:-0.0.0.0}:${APP_PORT:-8000}:8000"
+    volumes:
+      - receipts:/data/receipts
+      # editable without rebuilding: taxonomy (applied on restart / POST /api/taxonomy/sync) and store profiles
+      - ./taxonomy:/app/taxonomy:ro
+      - ./store_profiles:/app/store_profiles:ro
+
+volumes:
+  receipts:

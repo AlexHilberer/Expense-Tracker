@@ -1,0 +1,30 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Example and test data never belong in the repo: receipts, bank files, exports, screenshots
+samples/
+data/
+*.pdf
+*.png
+*.jpg
+*.jpeg
+*.heic
+*.heif
+*.avif
+*.webp
+*.csv
+frontend/e2e/screenshots/
+
+# Extraction lab: API cache and results contain receipt data
+research/extraction/.cache/
+research/extraction/results/
+
+# Build and tooling artifacts
+__pycache__/
+node_modules/
+frontend/dist/
+.venv/
+*.egg-info/
+.pytest_cache/
