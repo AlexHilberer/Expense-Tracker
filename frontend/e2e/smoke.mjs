@@ -1,0 +1,184 @@
+// Browser smoke test against a running app (default http://127.0.0.1:8000, built frontend served by FastAPI).
+//   node e2e/smoke.mjs [baseUrl] [screenshotDir]
+// Uses any installed Chromium (PLAYWRIGHT_CHROMIUM or the Playwright cache).
+import { chromium } from 'playwright-core'
+import { existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+
+const base = process.argv[2] ?? 'http://127.0.0.1:8000'
+const out = process.argv[3] ?? 'e2e/screenshots'
+mkdirSync(out, { recursive: true })
+
+function findChromium() {
+  if (process.env.PLAYWRIGHT_CHROMIUM) return process.env.PLAYWRIGHT_CHROMIUM
+  const cache = join(homedir(), '.cache', 'ms-playwright')
+  for (const d of existsSync(cache) ? readdirSync(cache) : []) {
+    for (const p of [join(cache, d, 'chrome-headless-shell-linux64', 'chrome-headless-shell'), join(cache, d, 'chrome-linux64', 'chrome')])
+      if (existsSync(p)) return p
+  }
+  throw new Error('no Chromium found; set PLAYWRIGHT_CHROMIUM')
+}
+
+const browser = await chromium.launch({ executablePath: findChromium() })
+const failures = []
+async function visit(path, name, { mobile = false, check } = {}) {
+  const page = await browser.newPage(mobile ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 } : { viewport: { width: 1440, height: 1000 } })
+  const errors = []
+  page.on('pageerror', e => errors.push(String(e)))
+  page.on('console', m => m.type() === 'error' && errors.push(m.text()))
+  await page.goto(base + path, { waitUntil: 'networkidle' })
+  await page.waitForTimeout(600)
+  try { if (check) await check(page) } catch (e) { errors.push('check: ' + e.message) }
+  await page.screenshot({ path: join(out, `${name}.png`), fullPage: !mobile })
+  console.log(`${errors.length ? 'FAIL' : 'ok  '} ${name.padEnd(22)} ${path}${errors.length ? '\n     ' + errors.join('\n     ') : ''}`)
+  if (errors.length) failures.push(name)
+  await page.close()
+}
+
+const receipts = await (await fetch(`${base}/api/receipts?limit=1000`)).json()
+const today = new Date().toISOString().slice(0, 10)
+const withPhoto = receipts.find(r => r.source === 'photo' && r.status === 'done' && r.items >= 10) ?? receipts[0]
+const review = receipts.find(r => r.status === 'needs_review')
+const products = await (await fetch(`${base}/api/products`)).json()
+
+await visit('/', 'start', {
+  check: async p => {
+    await p.getByText('Beleg fotografieren').waitFor()
+    await p.getByRole('heading', { name: /^KW \d+$/ }).waitFor()
+    await p.locator('canvas').first().waitFor()
+  },
+})
+await visit('/', 'start-mobile', { mobile: true, check: async p => { await p.getByText('Beleg fotografieren').waitFor() } })
+await visit('/analyse', 'analyse-week', {
+  check: async p => {
+    await p.getByText(/^KW \d+$/).waitFor()
+    await p.locator('canvas').first().waitFor()
+    await p.getByRole('button', { name: 'Monat', exact: true }).click()
+    await p.getByRole('button', { name: 'Woche', exact: true }).waitFor()
+    if (!p.url().includes('p=month')) throw new Error('period switch not in URL')
+  },
+})
+await visit('/analyse?p=month', 'analyse-month', {
+  check: async p => {
+    const cat = p.locator('.card', { hasText: 'Kategorien' }).locator('li button:enabled').first()
+    await cat.click()
+    await p.getByRole('heading', { name: 'Produkte', exact: true }).waitFor({ timeout: 5000 })
+  },
+})
+await visit('/analyse?p=month', 'analyse-export', {
+  check: async p => {
+    await p.getByText('Export (CSV)').click()
+    const [download] = await Promise.all([p.waitForEvent('download'), p.locator('a[href^="/api/export/items"]').click()])
+    const stream = await download.createReadStream()
+    let text = ''
+    for await (const chunk of stream) text += chunk
+    if (!text.startsWith('\uFEFFDatum;Markt;Artikel') || text.split('\r\n').length < 3) throw new Error('export csv looks wrong')
+  },
+})
+await visit('/analyse?view=insights', 'analyse-insights', {
+  check: async p => {
+    await p.getByRole('heading', { name: 'Wochentage' }).waitFor()
+    await p.getByRole('heading', { name: 'Regelmäßig gekauft' }).waitFor()
+    await p.getByRole('heading', { name: 'Günstigster Markt' }).waitFor()
+  },
+})
+await visit(`/analyse?p=week&sel=${today}`, 'analyse-day')
+await visit('/analyse?p=year', 'analyse-year')
+await visit('/analyse?view=range', 'analyse-range', {
+  check: async p => {
+    await p.locator('canvas').first().waitFor()
+    if ((await p.locator('tbody tr').count()) < 2) throw new Error('pivot table empty')
+  },
+})
+await visit('/analyse?view=range&by=store&g=month&from=2026-06-01', 'analyse-stores', {
+  check: async p => { await p.getByText('Ausgaben nach Markt').waitFor(); await p.waitForFunction(() => document.querySelectorAll('tbody tr').length > 2) },
+})
+await visit('/capture', 'uploads-mobile', { mobile: true })
+await visit('/receipts', 'receipts', { check: async p => { if ((await p.locator('tbody tr').count()) < 1) throw new Error('no rows') } })
+await visit('/review', 'review', {
+  check: async p => {
+    if (review) await p.getByText('Prüfung starten').waitFor()
+    if (await p.getByText('Unsichere Produktzuordnungen').count()) throw new Error('second review list still shown')
+  },
+})
+if (withPhoto) {
+  await visit(`/receipts/${withPhoto.id}`, 'receipt-detail', {
+    check: async p => {
+      await p.locator('img').first().waitFor()
+      if ((await p.getByText(/€\/(kg|l)/).count()) < 1) throw new Error('no price per kg/l shown')
+      await p.locator('tbody tr').nth(1).click()           // select an item -> its OCR boxes must light up
+      await p.waitForTimeout(300)
+      const n = await p.locator('polygon[data-hl="1"]').count()
+      if (n < 1) throw new Error('clicking an item highlighted no OCR box')
+    },
+  })
+  await visit(`/receipts/${withPhoto.id}/debug`, 'debug', {
+    check: async p => {
+      await p.locator('polygon').first().waitFor()
+      await p.locator('.font-mono > div').nth(5).click()
+      if ((await p.locator('polygon[data-hl="1"]').count()) < 1) throw new Error('row click highlighted nothing')
+    },
+  })
+}
+const reviewPhoto = receipts.find(r => r.status === 'needs_review' && r.source === 'photo') ?? review
+if (reviewPhoto) await visit(`/receipts/${reviewPhoto.id}?review=true`, 'receipt-review', {
+  check: async p => {
+    await p.locator('polygon').first().waitFor()
+    await p.getByText('Prüfmodus').waitFor()
+    for (const word of ['MwSt', 'Uhrzeit']) if (await p.getByText(word).count()) throw new Error(`${word} still shown`)
+    const lines = () => p.locator('tr[data-line]').count()
+    const before = await lines()
+    const amount = p.getByLabel('Betrag').first()
+    await amount.fill('99,99')                                  // edit -> footer difference + live re-check
+    await p.getByText(/Differenz/).waitFor({ timeout: 3000 })
+    await p.waitForTimeout(900)
+    if ((await p.locator('polygon[data-mark="error"]').count()) < 1) throw new Error('edited line not marked as problem on the photo')
+    if ((await p.getByText('Betrag steht nicht in der Bonzeile').count()) < 1) throw new Error('no problem text on the edited line')
+    await p.locator('polygon[data-mark="error"]').first().click()
+    if ((await p.locator('polygon[data-hl="1"]').count()) < 1) throw new Error('photo click selected nothing')
+    const adopt = p.getByRole('button', { name: 'Als Zeile übernehmen' }).first()
+    if (await adopt.count()) { await adopt.click(); if ((await lines()) !== before + 1) throw new Error('adopting a row added no line') }
+    await p.getByRole('button', { name: 'Verwerfen' }).click()
+    if ((await lines()) !== before) throw new Error('discard did not restore the lines')
+  },
+})
+const noDate = receipts.find(r => !r.date)
+if (noDate) await visit(`/receipts/${noDate.id}`, 'receipt-no-date', {
+  check: async p => { await p.getByText('Kein Datum auf dem Beleg').waitFor({ timeout: 5000 }) },
+})
+await visit('/review', 'review-date-prompt', {
+  check: async p => { if (noDate) await p.getByText('ohne Datum').first().waitFor({ timeout: 5000 }) },
+})
+await visit('/products', 'products-tree', {
+  check: async p => {
+    await p.getByRole('button', { name: /Molkereiprodukte/ }).first().click()
+    await p.getByRole('button', { name: 'alle aufklappen' }).click()
+    await p.locator('a[href^="/products/"]').first().waitFor()
+    await p.getByRole('button', { name: 'Bearbeiten' }).first().click()
+    await p.getByLabel('Kategorie').waitFor()
+    await p.getByRole('button', { name: 'Abbrechen' }).click()
+    const name = `Smoketest ${Date.now()}`                       // create -> rename -> delete (unused products only)
+    await p.getByRole('button', { name: '+ Neues Produkt' }).click()
+    await p.getByLabel('Produktname').fill(name)
+    await p.getByLabel('Kategorie').selectOption('food.dairy.yogurt')
+    await p.getByRole('button', { name: 'Anlegen' }).click()
+    const row = p.locator('li', { hasText: name }).last()
+    await row.waitFor()
+    await row.getByRole('button', { name: 'Bearbeiten' }).click()
+    await p.getByLabel('Produktname').fill(name + ' neu')
+    await p.getByRole('button', { name: 'Speichern' }).click()
+    const renamed = p.locator('li', { hasText: name + ' neu' }).last()
+    await renamed.waitFor()
+    await renamed.getByRole('button', { name: 'Löschen' }).click()
+    await p.waitForFunction(n => !document.body.innerText.includes(n), name + ' neu')
+    await p.getByPlaceholder('suchen…').fill('milch')
+    if (!(await p.locator('a[href^="/products/"]').count())) throw new Error('search found no product in the tree')
+  },
+})
+if (products[0]) await visit(`/products/${products[0].id}`, 'product')
+await visit('/receipts/new', 'manual-entry')
+
+await browser.close()
+console.log(failures.length ? `\n${failures.length} page(s) failed` : '\nall pages ok')
+process.exit(failures.length ? 1 : 0)

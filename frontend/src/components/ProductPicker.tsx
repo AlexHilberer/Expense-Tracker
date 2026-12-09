@@ -1,0 +1,30 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { api, type Item } from '../api'
+
+// Assign a generic product + category to a receipt line. Saved as a user alias (confidence 1.0).
+export function ProductPicker({ item, onDone }: { item: Item; onDone?: () => void }) {
+  const qc = useQueryClient()
+  const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories })
+  const products = useQuery({ queryKey: ['products', ''], queryFn: () => api.products() })
+  const [name, setName] = useState(item.product?.name ?? '')
+  const [cat, setCat] = useState(item.product?.category_id ?? '')
+  const [busy, setBusy] = useState(false)
+  const pick = (n: string) => { setName(n); const p = products.data?.find(x => x.name === n); if (p?.category_id) setCat(p.category_id) }
+  const save = async () => {
+    setBusy(true)
+    try { await api.setProduct(item.id, name.trim(), cat || null); await qc.invalidateQueries(); onDone?.() } finally { setBusy(false) }
+  }
+  return (
+    <div className="flex flex-wrap gap-1.5 items-center" onClick={e => e.stopPropagation()}>
+      <input className="input w-48" list="product-names" value={name} placeholder="Produkt (allgemein)" onChange={e => pick(e.target.value)} />
+      <datalist id="product-names">{products.data?.map(p => <option key={p.id} value={p.name} />)}</datalist>
+      <select className="input w-64" value={cat} onChange={e => setCat(e.target.value)}>
+        <option value="">– Kategorie –</option>
+        {cats.data?.filter(c => c.is_leaf).map(c => <option key={c.id} value={c.id}>{c.path}</option>)}
+      </select>
+      <button className="btn" disabled={!name.trim() || busy} onClick={save}>Speichern</button>
+      {onDone && <button className="btn-light" onClick={onDone}>Abbrechen</button>}
+    </div>
+  )
+}
