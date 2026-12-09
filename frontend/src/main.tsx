@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { AuthGate } from './components/AuthGate'
 import { Layout } from './components/Layout'
 import './index.css'
 import { Analyse, type AnalyseSearch } from './pages/Analyse'
@@ -43,6 +44,6 @@ const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 5000, refet
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <QueryClientProvider client={qc}><RouterProvider router={router} /></QueryClientProvider>
+    <QueryClientProvider client={qc}><AuthGate><RouterProvider router={router} /></AuthGate></QueryClientProvider>
   </StrictMode>,
 )

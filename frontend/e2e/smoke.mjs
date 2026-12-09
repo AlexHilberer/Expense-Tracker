@@ -179,6 +179,17 @@ await visit('/products', 'products-tree', {
 if (products[0]) await visit(`/products/${products[0].id}`, 'product')
 await visit('/receipts/new', 'manual-entry')
 
+{
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  await page.route('**/api/auth/me', r => r.fulfill({ status: 401, body: '{}' }))
+  await page.goto(base + '/', { waitUntil: 'networkidle' })
+  const ok = await page.getByRole('link', { name: 'Mit Authentik anmelden' }).isVisible()
+  const nav = await page.locator('nav').count()
+  console.log(`${ok && !nav ? 'ok  ' : 'FAIL'} login-page (logged out shows only the login)`)
+  if (!ok || nav) failures.push('login-page')
+  await page.close()
+}
+
 await browser.close()
 console.log(failures.length ? `\n${failures.length} page(s) failed` : '\nall pages ok')
 process.exit(failures.length ? 1 : 0)

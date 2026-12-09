@@ -85,7 +85,18 @@ const qs = (p: Record<string, string | number | undefined | null>) => {
   return t ? `?${t}` : ''
 }
 
+export type Me = { enabled: boolean; user: { sub: string; name: string | null; email: string | null } | null }
+
+async function me(): Promise<Me | null> {
+  const res = await fetch('/api/auth/me')
+  if (res.status === 401) return null
+  if (!res.ok) throw new Error(`${res.status}`)
+  return res.json()
+}
+
 export const api = {
+  me,
+  logout: () => req<{ ok: boolean }>('POST', '/auth/logout'),
   uploads: () => req<Upload[]>('GET', '/api/uploads'),
   upload: (files: File[]) => { const f = new FormData(); files.forEach(x => f.append('files', x, x.name)); return req<Upload>('POST', '/api/uploads', f) },
   reprocess: (id: number) => req<Upload>('POST', `/api/uploads/${id}/reprocess`),

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, Outlet } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import { list, subscribe } from '../queue'
 import { Icon } from './Icon'
@@ -23,6 +24,10 @@ export function Layout() {
   const review = useQuery({ queryKey: ['review'], queryFn: api.review, refetchInterval: 15000 })
   const toReview = review.data?.receipts.length ?? 0
   const queued = useQueueSize()
+  const qc = useQueryClient()
+  const user = useQuery({ queryKey: ['me'], queryFn: api.me }).data
+  const name = user?.user?.name || user?.user?.email
+  const logout = () => void api.logout().then(() => qc.setQueryData(['me'], null))
   return (
     <div className="min-h-screen pb-20 md:pb-0 md:pl-60">
       <nav className="fixed bottom-0 inset-x-0 z-20 flex justify-around border-t border-line bg-[#0c111d]/90 backdrop-blur-xl
@@ -44,8 +49,19 @@ export function Layout() {
             {n.to === '/' && queued > 0 && <span className="absolute top-0.5 left-1/2 ml-1 md:static md:ml-auto badge bg-cyan-400/25 text-cyan-200">{queued}</span>}
           </Link>
         ))}
+        {user?.enabled && name && (
+          <div className="hidden md:mt-auto md:block border-t border-line px-2 pt-4 text-sm">
+            <div className="truncate text-ink">{name}</div>
+            <button className="link text-xs" onClick={logout}>Abmelden</button>
+          </div>)}
       </nav>
-      <main className="mx-auto max-w-7xl p-3 md:p-8"><Outlet /></main>
+      <main className="mx-auto max-w-7xl p-3 md:p-8">
+        {user?.enabled && name && (
+          <div className="mb-2 flex items-center justify-end gap-2 text-xs text-muted md:hidden">
+            <span className="truncate">{name}</span><button className="link" onClick={logout}>Abmelden</button>
+          </div>)}
+        <Outlet />
+      </main>
     </div>
   )
 }
