@@ -1,0 +1,8 @@
+# Runs the app on a PostgreSQL that already runs in the Docker network central_postgres.
+services:
+  app:
+    networks: [default, central_postgres]
+
+networks:
+  central_postgres:
+    external: true
