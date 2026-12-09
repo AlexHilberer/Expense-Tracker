@@ -2,6 +2,9 @@
 services:
   app:
     networks: [default, central_postgres]
+    # Homelab: the router's DNS does not know *.hilberer.dev; authentik is reached through the host (Caddy).
+    extra_hosts:
+      - "auth.hilberer.dev:host-gateway"
 
 networks:
   central_postgres:
