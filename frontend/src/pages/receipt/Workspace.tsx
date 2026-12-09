@@ -106,7 +106,7 @@ export function Workspace({ receipt, initial, onSave, onSaved, saveLabel = 'Spei
             <button className="btn-light !py-1 text-xs" onClick={() => setDraft(d => ({ ...d, receipt_adjustments: [...d.receipt_adjustments, { raw_text: 'Coupon', amount: null, kind: 'store_coupon', reduces_vat_base: null, vat_code: null, candidate_article: null, source_rows: [] }] }))}>+ Rabatt auf den Bon</button>
           </div>
         </div>
-        <div className="sticky bottom-20 md:bottom-3 z-10 flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-[#0f1523]/95 px-4 py-3 shadow-2xl shadow-black/50 backdrop-blur">
+        <div className="sticky bottom-20 md:bottom-3 z-10 flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-[#0f1523]/95 px-4 py-3 shadow-2xl shadow-black/50">
           <div className="text-sm">
             <span className="text-muted">Positionen </span><b>{eur(sum)}</b>
             <span className="text-muted"> · Summe </span><b>{eur(draft.total)}</b>

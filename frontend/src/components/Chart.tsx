@@ -1,11 +1,11 @@
-import * as echarts from 'echarts'
+import type { ECharts, EChartsOption } from 'echarts'
 import { useEffect, useRef } from 'react'
 
 // Categorical order validated for CVD separation against the card surface (#121826); never cycle or reorder.
 export const SERIES = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263']
 export const GHOST = '#5b6378'
 
-echarts.registerTheme('nacht', {
+const THEME = {
   color: SERIES,
   backgroundColor: 'transparent',
   textStyle: { color: '#8b93a7', fontFamily: 'inherit' },
@@ -22,19 +22,31 @@ echarts.registerTheme('nacht', {
               splitLine: { show: false } },
   line: { symbolSize: 8, lineStyle: { width: 2 } },
   bar: { itemStyle: { borderRadius: [4, 4, 0, 0] } },
-})
+}
 
-export function Chart({ option, height = 280, onClick }: { option: echarts.EChartsOption; height?: number; onClick?: (p: any) => void }) {
+// ECharts is ~1 MB: loaded on first chart, not with the app shell.
+let loading: Promise<typeof import('echarts')> | undefined
+const loadEcharts = () => loading ??= import('echarts').then(e => { e.registerTheme('nacht', THEME); return e })
+
+export function Chart({ option, height = 280, onClick }: { option: EChartsOption; height?: number; onClick?: (p: any) => void }) {
   const el = useRef<HTMLDivElement>(null)
-  const chart = useRef<echarts.ECharts | null>(null)
+  const chart = useRef<ECharts | null>(null)
+  const latest = useRef(option)
+  latest.current = option
   const click = useRef(onClick)
   click.current = onClick
   useEffect(() => {
-    chart.current = echarts.init(el.current!, 'nacht')
-    chart.current.on('click', p => click.current?.(p))
-    const ro = new ResizeObserver(() => chart.current?.resize())
-    ro.observe(el.current!)
-    return () => { ro.disconnect(); chart.current?.dispose() }
+    let disposed = false
+    let ro: ResizeObserver | undefined
+    void loadEcharts().then(echarts => {
+      if (disposed || !el.current) return
+      chart.current = echarts.init(el.current, 'nacht')
+      chart.current.on('click', p => click.current?.(p))
+      chart.current.setOption(latest.current, true)
+      ro = new ResizeObserver(() => chart.current?.resize())
+      ro.observe(el.current)
+    })
+    return () => { disposed = true; ro?.disconnect(); chart.current?.dispose(); chart.current = null }
   }, [])
   useEffect(() => { chart.current?.setOption(option, true) }, [option])
   return <div ref={el} style={{ height }} className={onClick ? 'cursor-pointer' : undefined} />

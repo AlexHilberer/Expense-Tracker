@@ -31,7 +31,7 @@ export function CaptureBox({ recent = 3 }: { recent?: number }) {
   }
   return (
     <div className="card relative overflow-hidden ring-1 ring-violet-400/25">
-      <div className="pointer-events-none absolute -top-24 left-1/2 size-72 -translate-x-1/2 rounded-full bg-violet-600/20 blur-3xl" />
+      <div className="pointer-events-none absolute -top-24 left-1/2 size-72 -translate-x-1/2 rounded-full" style={{ background: 'radial-gradient(closest-side, rgb(124 58 237 / 0.22), transparent)' }} />
       <div className="relative space-y-3">
         {files.length === 0 ? (
           <div onDragOver={e => { e.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)} onDrop={drop}

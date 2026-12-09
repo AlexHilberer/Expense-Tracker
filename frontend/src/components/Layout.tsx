@@ -30,7 +30,7 @@ export function Layout() {
   const logout = () => void api.logout().then(() => qc.setQueryData(['me'], null))
   return (
     <div className="min-h-screen pb-20 md:pb-0 md:pl-60">
-      <nav className="fixed bottom-0 inset-x-0 z-20 flex justify-around border-t border-line bg-[#0c111d]/90 backdrop-blur-xl
+      <nav className="fixed bottom-0 inset-x-0 z-20 flex justify-around border-t border-line bg-[#0c111d]
                       md:inset-y-0 md:left-0 md:right-auto md:w-60 md:flex-col md:justify-start md:border-t-0 md:border-r md:px-4 md:py-6 md:gap-1">
         <div className="hidden md:flex items-center gap-3 px-2 pb-8">
           <div className="size-9 rounded-xl bg-gradient-to-br from-violet-500 to-cyan-400 shadow-lg shadow-violet-700/40 grid place-items-center">

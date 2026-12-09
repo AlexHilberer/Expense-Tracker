@@ -10,12 +10,14 @@ from sqlalchemy.orm import Session, selectinload
 
 from .auth import require_user
 from . import services, taxonomy
-from .extraction import validate
+from .extraction import images, validate
 from .config import get_settings
 from .db import get_db
 from .models import Category, Document, ExtractionRun, Job, Product, Receipt, ReceiptItem, Store, Upload
 from .storage import LocalStorage
 
+THUMB_WIDTH = 240
+IMMUTABLE = {'Cache-Control': 'private, max-age=31536000, immutable'}  # files are content-addressed
 router = APIRouter(prefix='/api', dependencies=[Depends(require_user)])
 public = APIRouter(prefix='/api')
 
@@ -48,7 +50,7 @@ def receipt_summary(r: Receipt):
             'upload_date': r.upload.created_at.date().isoformat() if r.upload else None, 'total': _f(r.total),
             'currency': r.currency, 'items': len(r.items), 'review_reasons': r.review_reasons or [],
             'items_to_review': sum(1 for i in r.items if i.needs_review), 'created_at': r.created_at.isoformat(),
-            'thumb': next((f'/api/documents/{d.id}/file' for d in (r.upload.documents if r.upload else [])
+            'thumb': next((f'/api/documents/{d.id}/thumb' for d in (r.upload.documents if r.upload else [])
                            if d.mime.startswith('image/')), None)}
 
 
@@ -131,7 +133,21 @@ def delete_upload(upload_id: int, db: Session = Depends(get_db)):
 @router.get('/documents/{doc_id}/file')
 def document_file(doc_id: int, db: Session = Depends(get_db)):
     d = _get(db, Document, doc_id)
-    return FileResponse(storage().path(d.path), media_type=d.mime, filename=d.filename)
+    return FileResponse(storage().path(d.path), media_type=d.mime, filename=d.filename, headers=IMMUTABLE)
+
+
+@router.get('/documents/{doc_id}/thumb')
+def document_thumb(doc_id: int, db: Session = Depends(get_db)):
+    d = _get(db, Document, doc_id)
+    if not d.mime.startswith('image/'):
+        raise HTTPException(404, 'no thumbnail for this file type')
+    cached = storage().root / 'thumbs' / f'{d.id}.jpg'
+    if not cached.exists():
+        cached.parent.mkdir(parents=True, exist_ok=True)
+        im = images.upright(images.open_image(storage().path(d.path)))
+        im.thumbnail((THUMB_WIDTH, THUMB_WIDTH * 3))
+        im.convert('RGB').save(cached, 'JPEG', quality=75)
+    return FileResponse(cached, media_type='image/jpeg', headers=IMMUTABLE)
 
 
 # ---------------------------------------------------------------- receipts

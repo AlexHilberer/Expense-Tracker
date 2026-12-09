@@ -101,6 +101,11 @@ def test_upload_extract_match_and_read_back(client, fakes):
     assert kakao['product']['name'] == 'Kakao' and kakao['match_source'] == 'llm' and not kakao['needs_review']
     assert deposit['type'] == 'deposit' and deposit['product'] is None
     assert client.get(f"/api/documents/{r['documents'][0]['id']}/file").status_code == 200
+    doc_id = r['documents'][0]['id']
+    thumb = client.get(f'/api/documents/{doc_id}/thumb')
+    assert thumb.status_code == 200 and thumb.headers['content-type'] == 'image/jpeg' and 'immutable' in thumb.headers['cache-control']
+    assert client.get(f"/api/receipts/{rid}").json()['documents'][0]['id'] == doc_id
+    assert client.get('/api/receipts').json()[0]['thumb'].endswith('/thumb')
     dbg = client.get(f'/api/receipts/{rid}/debug').json()
     assert dbg['runs'][0]['rows'][0]['id'] == 'R001' and dbg['runs'][0]['trace']['matching']['llm'] == 1
 

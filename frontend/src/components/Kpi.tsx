@@ -17,7 +17,7 @@ export function Delta({ now, before, invert = false }: { now: number; before: nu
 export function Kpi({ label, value, hint, delta, accent = false }: { label: string; value: string; hint?: ReactNode; delta?: ReactNode; accent?: boolean }) {
   return (
     <div className={`card relative overflow-hidden ${accent ? 'ring-1 ring-violet-400/30' : ''}`}>
-      {accent && <div className="absolute -top-16 -right-16 size-40 rounded-full bg-violet-600/25 blur-3xl" />}
+      {accent && <div className="absolute -top-16 -right-16 size-40 rounded-full" style={{ background: 'radial-gradient(closest-side, rgb(124 58 237 / 0.28), transparent)' }} />}
       <div className="relative">
         <div className="text-xs font-medium uppercase tracking-wide text-muted">{label}</div>
         <div className="mt-1 flex items-baseline gap-2">
