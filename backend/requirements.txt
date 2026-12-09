@@ -1,0 +1,11 @@
+# Runtime. System packages: poppler-utils (pdftotext). Optional: imagemagick (fallback for exotic image formats).
+alembic==1.20.1
+fastapi==0.165.2
+pillow==13.0.0
+pillow_heif==1.9.0
+psycopg[binary]==3.3.10
+pydantic-settings==2.16.4
+python-multipart==0.0.34
+PyYAML==6.0.4
+SQLAlchemy==2.1.10
+uvicorn[standard]==0.56.0

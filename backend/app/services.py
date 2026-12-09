@@ -1,0 +1,437 @@
+"""Use cases: upload -> extract -> persist -> dedup -> match; corrections (which become learned examples)."""
+import mimetypes
+from datetime import date, datetime, time
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.orm import Session
+
+from . import dedup, matching, quantities
+from .config import Settings
+from .extraction import knowledge, pipeline, validate
+from .models import (Document, ExtractionRun, ItemDiscount, Job, OcrCache, Product, ProductAlias, Receipt, ReceiptAdjustment,
+                     ReceiptItem, Store, Upload)
+from .storage import LocalStorage
+
+ALLOWED = ('image/', 'application/pdf')
+
+
+# ---------------------------------------------------------------- helpers
+class DbOcrCache:
+    def __init__(self, db: Session):
+        self.db = db
+
+    def get(self, key):
+        hit = self.db.get(OcrCache, key)
+        return hit.result if hit else None
+
+    def put(self, key, model, result):
+        self.db.merge(OcrCache(key=key, model=model, result=result))
+        self.db.commit()
+
+
+def _dec(v) -> Decimal | None:
+    if v is None or v == '':
+        return None
+    try:
+        return Decimal(str(v))
+    except InvalidOperation:
+        return None
+
+
+def _date(v) -> date | None:
+    try:
+        return date.fromisoformat(v) if v else None
+    except ValueError:
+        return None
+
+
+def _time(v) -> time | None:
+    if not v:
+        return None
+    try:
+        return time.fromisoformat(v if len(v) > 5 else v + ':00')
+    except ValueError:
+        return None
+
+
+def _f(v):
+    return float(v) if v is not None else None
+
+
+def enqueue(db: Session, kind: str, **payload) -> Job:
+    job = Job(kind=kind, payload=payload)
+    db.add(job)
+    db.flush()
+    return job
+
+
+# ---------------------------------------------------------------- upload
+def create_upload(db: Session, storage: LocalStorage, files: list[tuple[str, bytes, str | None]]) -> Upload:
+    """files: [(filename, bytes, content_type)] = photos/pages of ONE receipt, in order."""
+    if not files:
+        raise ValueError('no files')
+    upload = Upload(status='queued')
+    db.add(upload)
+    db.flush()
+    shas = []
+    for pos, (name, data, ctype) in enumerate(files):
+        ctype = ctype or mimetypes.guess_type(name)[0] or 'application/octet-stream'
+        if data[:5] == b'%PDF-':
+            ctype = 'application/pdf'
+        if not ctype.startswith(ALLOWED):
+            raise ValueError(f'{name}: unsupported type {ctype}')
+        rel, sha = storage.save(data, Path(name).suffix or mimetypes.guess_extension(ctype) or '')
+        shas.append(sha)
+        db.add(Document(upload_id=upload.id, position=pos, filename=name, mime=ctype, sha256=sha, size=len(data),
+                        path=rel))
+    db.flush()
+    # duplicate level 1: exactly these files were uploaded before
+    prev = db.scalars(select(Document.upload_id).where(Document.sha256.in_(shas), Document.upload_id != upload.id)
+                      .group_by(Document.upload_id)).all()
+    for up_id in prev:
+        if set(db.scalars(select(Document.sha256).where(Document.upload_id == up_id))) == set(shas):
+            upload.status = 'duplicate_file'
+            upload.error = f'identical files already uploaded (upload #{up_id})'
+            break
+    if upload.status == 'queued':
+        enqueue(db, 'extract', upload_id=upload.id)
+    db.commit()
+    return upload
+
+
+# ---------------------------------------------------------------- receipt <-> JSON
+def receipt_to_json(r: Receipt) -> dict:
+    """Same shape as the extraction schema (used for corrections, examples, validation)."""
+    return {
+        'store_chain': r.store.name if r.store else None, 'store_address': r.store.address if r.store else None,
+        'date': r.purchase_date.isoformat() if r.purchase_date else None,
+        'time': r.purchase_time.strftime('%H:%M') if r.purchase_time else None,
+        'currency': r.currency, 'total': _f(r.total), 'payment_methods': r.payment_methods or [],
+        'card_last4': r.card_last4, 'vat': r.vat or [],
+        'tse': {'till_serial': r.tse_till_serial, 'transaction_number': r.tse_transaction,
+                'signature_counter': r.tse_signature_counter, 'start': None},
+        'printed_savings_summary': _f(r.printed_savings), 'notes': r.notes or '',
+        'lines': [{'raw_text': i.raw_text, 'type': i.type, 'quantity': _f(i.quantity), 'unit': i.unit,
+                   'unit_price': _f(i.unit_price), 'line_total': _f(i.line_total), 'vat_code': i.vat_code,
+                   'store_section': i.store_section, 'source_rows': i.source_rows or [],
+                   'discounts': [{'raw_text': d.raw_text, 'amount': _f(d.amount), 'percent': d.percent, 'kind': d.kind,
+                                  'already_included': d.already_included, 'source_rows': d.source_rows or []}
+                                 for d in i.discounts]} for i in r.items],
+        'receipt_adjustments': [{'raw_text': a.raw_text, 'amount': _f(a.amount), 'kind': a.kind,
+                                 'reduces_vat_base': a.reduces_vat_base, 'vat_code': a.vat_code,
+                                 'candidate_article': a.candidate_article, 'source_rows': a.source_rows or []}
+                                for a in r.adjustments],
+    }
+
+
+def _store(db: Session, name: str | None, address: str | None, chain: str | None) -> Store | None:
+    if not name and not chain:
+        return None
+    name = (name or chain).strip()
+    q = select(Store).where(Store.address == address) if address else select(Store).where(Store.address.is_(None))
+    hit = db.scalar(q.where(Store.chain == chain) if chain else q.where(Store.name == name))
+    if hit is None:
+        hit = db.scalar(q.where(Store.name == name))
+    if hit is None:
+        hit = Store(chain=chain, name=name, address=address)
+        db.add(hit)
+        db.flush()
+    elif chain and not hit.chain:
+        hit.chain = chain
+    return hit
+
+
+def apply_json(db: Session, r: Receipt, data: dict, chain: str | None, keep_matches: bool = True,
+               date_source: str = 'user'):
+    """Write receipt JSON into the relational model (replaces items and adjustments)."""
+    old_matches = {(i.raw_text, i.position): i for i in r.items} if keep_matches else {}
+    old_date = r.purchase_date
+    r.store = _store(db, data.get('store_chain'), data.get('store_address'),
+                     chain or (r.store.chain if r.store else None))
+    r.purchase_date, r.purchase_time = _date(data.get('date')), _time(data.get('time'))
+    if r.purchase_date is None:
+        r.date_source = None
+    elif r.purchase_date != old_date or r.date_source is None:
+        r.date_source = date_source
+    r.total, r.currency = _dec(data.get('total')), (data.get('currency') or 'EUR')[:3]
+    r.payment_methods, r.card_last4 = data.get('payment_methods') or [], data.get('card_last4')
+    r.vat = data.get('vat') or []
+    tse = data.get('tse') or {}
+    r.tse_till_serial, r.tse_transaction = tse.get('till_serial'), tse.get('transaction_number')
+    r.tse_signature_counter = tse.get('signature_counter')
+    r.printed_savings, r.notes = _dec(data.get('printed_savings_summary')), data.get('notes') or None
+    r.items.clear()
+    r.adjustments.clear()
+    db.flush()
+    for pos, l in enumerate(data.get('lines') or []):
+        discounts = [ItemDiscount(raw_text=d.get('raw_text') or '', amount=_dec(d.get('amount')) or Decimal(0),
+                                  percent=d.get('percent'), kind=d.get('kind') or 'other',
+                                  already_included=bool(d.get('already_included')),
+                                  source_rows=d.get('source_rows') or []) for d in l.get('discounts') or []]
+        total = _dec(l.get('line_total'))
+        paid = None if total is None else total + sum((d.amount for d in discounts if not d.already_included),
+                                                       Decimal(0))
+        item = ReceiptItem(position=pos, type=l.get('type') or 'product', raw_text=l.get('raw_text') or '',
+                           quantity=_dec(l.get('quantity')), unit=l.get('unit'), unit_price=_dec(l.get('unit_price')),
+                           line_total=total, paid_total=paid, vat_code=l.get('vat_code'),
+                           store_section=l.get('store_section'), source_rows=l.get('source_rows') or [],
+                           discounts=discounts)
+        if old := old_matches.get((item.raw_text, pos)):
+            if old.product_id:
+                item.product_id, item.match_source, item.match_confidence = (old.product_id, old.match_source,
+                                                                             old.match_confidence)
+                item.needs_review = old.needs_review
+            if old.pack_source == 'user':
+                item.pack_size, item.pack_unit, item.pack_source = old.pack_size, old.pack_unit, 'user'
+        r.items.append(item)
+    for a in data.get('receipt_adjustments') or []:
+        r.adjustments.append(ReceiptAdjustment(
+            raw_text=a.get('raw_text') or '', amount=_dec(a.get('amount')) or Decimal(0), kind=a.get('kind') or 'other',
+            reduces_vat_base=a.get('reduces_vat_base'), vat_code=a.get('vat_code'),
+            candidate_article=a.get('candidate_article'), source_rows=a.get('source_rows') or []))
+    db.flush()
+
+
+def latest_run(db: Session, receipt_id: int) -> ExtractionRun | None:
+    return db.scalar(select(ExtractionRun).where(ExtractionRun.receipt_id == receipt_id)
+                     .order_by(ExtractionRun.id.desc()))
+
+
+def refresh_review(db: Session, r: Receipt, rows: list | None):
+    """Re-run the checks and duplicate detection; derive status and reasons."""
+    r.validation = validate.run(receipt_to_json(r), rows)
+    reasons = []
+    if not r.verified:
+        # VAT only guards the extraction (second opinion); the user never has to look at it
+        reasons += [{'kind': 'check', 'check': c['check'], 'detail': c['detail']}
+                    for c in r.validation['checks'] if c['status'] == 'fail' and c['check'] != 'vat_per_rate']
+        if r.purchase_date is None:   # cut-off photo: never guess, ask
+            reasons.append({'kind': 'check', 'check': 'date_present', 'detail': 'no purchase date found - please add it'})
+    unsure = sum(1 for i in r.items if i.needs_review)
+    if unsure:
+        reasons.append({'kind': 'products', 'count': unsure})
+    dup, level = dedup.find(db, r)
+    if dup and r.duplicate_resolution != 'bought_twice':
+        r.duplicate_of_id, r.duplicate_level = dup.id, level
+        reasons.append({'kind': 'duplicate', 'level': level, 'receipt_id': dup.id})
+    elif not dup:
+        r.duplicate_of_id = r.duplicate_level = None
+    r.review_reasons = reasons
+    if r.status != 'duplicate':
+        r.status = 'needs_review' if reasons else 'done'
+
+
+def refresh_status(db: Session, r: Receipt):
+    run = latest_run(db, r.id)
+    refresh_review(db, r, run.rows if run else None)
+
+
+# ---------------------------------------------------------------- learned examples
+def examples_provider(db: Session, settings: Settings, exclude_upload: int | None):
+    def examples_for(chain: str, text: str) -> list[dict]:
+        if settings.examples_per_receipt <= 0:
+            return []
+        q = (select(Receipt).join(Store).where(Receipt.verified.is_(True), Store.chain == chain)
+             .order_by(Receipt.updated_at.desc()).limit(30))
+        if exclude_upload:
+            q = q.where(Receipt.upload_id != exclude_upload)
+        cands = []
+        for r in db.scalars(q):
+            run = latest_run(db, r.id)
+            if run and run.rows:
+                ex_text = '\n'.join(x['text'] for x in run.rows)
+                cands.append((knowledge.similarity(text, ex_text),
+                              {'receipt_id': r.id, 'rows': run.rows, 'receipt': receipt_to_json(r)}))
+        cands.sort(key=lambda c: -c[0])
+        return [c[1] for c in cands[:settings.examples_per_receipt]]
+    return examples_for
+
+
+# ---------------------------------------------------------------- processing
+def process_upload(db: Session, settings: Settings, storage: LocalStorage, upload_id: int):
+    upload = db.get(Upload, upload_id)
+    upload.status, upload.error = 'processing', None
+    db.commit()
+    paths = [storage.path(d.path) for d in upload.documents]
+    try:
+        results = pipeline.run(settings, paths, profiles=knowledge.load_profiles(settings.store_profiles_dir),
+                               ocr_cache=DbOcrCache(db), examples_for=examples_provider(db, settings, upload.id),
+                               second_opinion=settings.second_opinion)
+    except Exception as e:
+        db.rollback()
+        upload = db.get(Upload, upload_id)
+        upload.status, upload.error = 'failed', f'{type(e).__name__}: {e}'
+        db.commit()
+        raise
+    # reprocessing replaces previous results of this upload
+    db.execute(delete(Receipt).where(Receipt.upload_id == upload.id))
+    source = 'pdf' if all(d.mime == 'application/pdf' for d in upload.documents) else 'photo'
+    for res in results:
+        r = Receipt(upload_id=upload.id, segment=res.segment, source=source)
+        db.add(r)
+        db.flush()
+        apply_json(db, r, res.receipt, res.trace.get('chain'), keep_matches=False, date_source='printed')
+        db.add(ExtractionRun(upload_id=upload.id, receipt_id=r.id, segment=res.segment, method=res.method,
+                             rows=res.rows, pages=res.pages, instructions=res.instructions, trace=res.trace,
+                             usage=res.usage, result=res.receipt, validation=res.validation,
+                             second_opinion=res.second_opinion, seconds=res.seconds))
+        refresh_review(db, r, res.rows)
+        db.flush()
+        enqueue(db, 'match', receipt_id=r.id)
+    upload.status = 'done'
+    db.commit()
+
+
+def run_matching(db: Session, settings: Settings, receipt_id: int):
+    r = db.get(Receipt, receipt_id)
+    if r is None:
+        return
+    stats = matching.match_receipt(db, settings, r)
+    run = latest_run(db, r.id)
+    if run is not None:
+        run.trace = {**(run.trace or {}), 'matching': stats}
+    db.flush()
+    refresh_review(db, r, run.rows if run else None)
+    db.commit()
+
+
+# ---------------------------------------------------------------- user actions
+def correct(db: Session, r: Receipt, data: dict):
+    """User-corrected receipt JSON -> verified -> becomes a learned example for its store."""
+    apply_json(db, r, data, None)
+    r.verified = True
+    db.flush()
+    confirm_products(db, r)
+    refresh_status(db, r)
+    db.commit()
+    enqueue(db, 'match', receipt_id=r.id)
+    db.commit()
+
+
+def confirm(db: Session, r: Receipt):
+    r.verified = True
+    confirm_products(db, r)
+    refresh_status(db, r)
+    db.commit()
+
+
+def confirm_products(db: Session, r: Receipt):
+    """Confirming a receipt confirms the products shown on it (remembered like a manual assignment)."""
+    chain = (r.store.chain if r.store else None) or ''
+    for item in r.items:
+        if item.needs_review and item.product is not None:
+            matching.set_alias(db, item.raw_text, chain, item.product, 'user', 1.0)
+            item.match_source, item.match_confidence, item.needs_review = 'user', 1.0, False
+
+
+def resolve_duplicate(db: Session, r: Receipt, resolution: str):
+    if resolution == 'same_purchase':
+        r.status, r.duplicate_resolution = 'duplicate', 'same_purchase'
+        r.review_reasons = [x for x in r.review_reasons if x['kind'] != 'duplicate']
+    elif resolution == 'bought_twice':
+        r.duplicate_resolution = 'bought_twice'
+        r.review_reasons = [x for x in r.review_reasons if x['kind'] != 'duplicate']
+        if r.status != 'duplicate':
+            r.status = 'needs_review' if r.review_reasons else 'done'
+    else:
+        raise ValueError('resolution must be same_purchase or bought_twice')
+    db.commit()
+
+
+def assign_product(db: Session, item: ReceiptItem, product_name: str, category_id: str | None):
+    """User decision -> alias with confidence 1.0 (store-specific) -> deterministic next time."""
+    product = matching.get_or_create_product(db, product_name, category_id, None, 'user')
+    if category_id:
+        product.category_id = category_id
+    product.confirmed = True
+    chain = (item.receipt.store.chain if item.receipt.store else None) or ''
+    matching.set_alias(db, item.raw_text, chain, product, 'user', 1.0)
+    touched = {item.receipt}
+    for other in db.scalars(select(ReceiptItem).where(ReceiptItem.raw_text == item.raw_text,
+                                                      ReceiptItem.match_source != 'user')):
+        if other.id == item.id or (other.receipt.store and (other.receipt.store.chain or '') == chain):
+            other.product_id, other.match_source, other.match_confidence = product.id, 'user', 1.0
+            other.needs_review = False
+            touched.add(other.receipt)
+    db.flush()
+    for r in touched:
+        refresh_status(db, r)
+    db.commit()
+    return product
+
+
+def edit_product(db: Session, product: Product, name: str | None, category_id: str | None) -> Product:
+    """Rename / move a product; renaming to another product's name merges both (items and aliases move over)."""
+    target = product
+    if name and name.strip() != product.name:
+        other = db.scalar(select(Product).where(func.lower(Product.name) == name.strip().lower(), Product.id != product.id))
+        if other:
+            db.execute(update(ReceiptItem).where(ReceiptItem.product_id == product.id).values(product_id=other.id))
+            db.execute(update(ProductAlias).where(ProductAlias.product_id == product.id).values(product_id=other.id))
+            db.delete(product)
+            target = other
+        else:
+            product.name = name.strip()
+    if category_id:
+        target.category_id = category_id
+    target.confirmed = True
+    db.commit()
+    return target
+
+
+def create_product(db: Session, name: str, category_id: str) -> Product:
+    """User-created product (also a place to file future purchases); an existing name is reused, not duplicated."""
+    product = matching.get_or_create_product(db, name, category_id, None, 'user')
+    product.category_id, product.confirmed = category_id, True
+    db.commit()
+    return product
+
+
+def delete_product(db: Session, product: Product):
+    """Only products without purchases can go; others are merged by renaming them to another product."""
+    if db.scalar(select(func.count(ReceiptItem.id)).where(ReceiptItem.product_id == product.id)):
+        raise ValueError(f'{product.name} has purchases - merge it into another product instead')
+    db.delete(product)
+    db.commit()
+
+
+def set_date(db: Session, r: Receipt, value: date | None):
+    """User enters the missing date; if they skip (None), the upload date is used."""
+    if value is None:
+        created = r.upload.created_at if r.upload else datetime.now()
+        r.purchase_date, r.date_source = created.date(), 'fallback'
+    else:
+        r.purchase_date, r.date_source = value, 'user'
+    run = latest_run(db, r.id)
+    refresh_review(db, r, run.rows if run else None)
+    db.commit()
+
+
+def set_pack(db: Session, item: ReceiptItem, size: Decimal | None, unit: str | None):
+    """User-corrected pack content, remembered for this article text at this store."""
+    pack = quantities.to_base(size, unit) if size is not None else None
+    if size is not None and pack is None:
+        raise ValueError(f'unknown unit {unit!r} (use g, kg, ml, l, pcs)')
+    item.pack_size, item.pack_unit = pack if pack else (None, None)
+    item.pack_source = 'user' if pack else None   # None: fall back to the size printed in the text
+    matching.apply_quantities(item, None, None)
+    chain = (item.receipt.store.chain if item.receipt.store else None) or ''
+    alias = db.scalar(select(ProductAlias).where(ProductAlias.raw_norm == matching.normalize(item.raw_text),
+                                                 ProductAlias.chain == chain))
+    if alias:
+        alias.pack_size, alias.pack_unit = pack if pack else (None, None)
+        alias.pack_source = 'user' if pack else None
+    db.commit()
+
+
+def create_manual(db: Session, data: dict) -> Receipt:
+    r = Receipt(source='manual', verified=True)
+    db.add(r)
+    db.flush()
+    apply_json(db, r, data, None)
+    refresh_review(db, r, None)
+    enqueue(db, 'match', receipt_id=r.id)
+    db.commit()
+    return r

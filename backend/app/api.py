@@ -1,0 +1,379 @@
+"""REST API under /api. Single user, no auth (home network only, SYSTEM_SKETCH.md 3)."""
+from collections import defaultdict
+from datetime import date
+from decimal import Decimal
+
+from fastapi import APIRouter, Body, Depends, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session, selectinload
+
+from . import services, taxonomy
+from .extraction import validate
+from .config import get_settings
+from .db import get_db
+from .models import Category, Document, ExtractionRun, Job, Product, Receipt, ReceiptItem, Store, Upload
+from .storage import LocalStorage
+
+router = APIRouter(prefix='/api')
+
+
+def storage() -> LocalStorage:
+    return LocalStorage(get_settings().resolved_storage())
+
+
+def _f(v):
+    return float(v) if isinstance(v, Decimal) else v
+
+
+def _get(db: Session, model, id_):
+    obj = db.get(model, id_)
+    if obj is None:
+        raise HTTPException(404, f'{model.__name__} {id_} not found')
+    return obj
+
+
+# ---------------------------------------------------------------- serializers
+def store_json(s: Store | None):
+    return s and {'id': s.id, 'name': s.name, 'chain': s.chain, 'address': s.address}
+
+
+def receipt_summary(r: Receipt):
+    return {'id': r.id, 'upload_id': r.upload_id, 'segment': r.segment, 'status': r.status, 'verified': r.verified,
+            'source': r.source, 'store': store_json(r.store),
+            'date': r.purchase_date and r.purchase_date.isoformat(),
+            'time': r.purchase_time and r.purchase_time.strftime('%H:%M'), 'date_source': r.date_source,
+            'upload_date': r.upload.created_at.date().isoformat() if r.upload else None, 'total': _f(r.total),
+            'currency': r.currency, 'items': len(r.items), 'review_reasons': r.review_reasons or [],
+            'items_to_review': sum(1 for i in r.items if i.needs_review), 'created_at': r.created_at.isoformat(),
+            'thumb': next((f'/api/documents/{d.id}/file' for d in (r.upload.documents if r.upload else [])
+                           if d.mime.startswith('image/')), None)}
+
+
+def item_json(i: ReceiptItem, cat_paths: dict):
+    p = i.product
+    return {'id': i.id, 'position': i.position, 'type': i.type, 'raw_text': i.raw_text, 'quantity': _f(i.quantity),
+            'unit': i.unit, 'unit_price': _f(i.unit_price), 'line_total': _f(i.line_total),
+            'paid_total': _f(i.paid_total), 'vat_code': i.vat_code, 'store_section': i.store_section,
+            'source_rows': i.source_rows or [], 'needs_review': i.needs_review,
+            'count': _f(i.count), 'pack_size': _f(i.pack_size), 'pack_unit': i.pack_unit, 'pack_source': i.pack_source,
+            'amount': _f(i.amount), 'amount_unit': i.amount_unit, 'unit_price_normalized': _f(i.unit_price_normalized),
+            'match_source': i.match_source, 'match_confidence': i.match_confidence,
+            'product': p and {'id': p.id, 'name': p.name, 'category_id': p.category_id,
+                              'category_path': cat_paths.get(p.category_id)},
+            'discounts': [{'id': d.id, 'raw_text': d.raw_text, 'amount': _f(d.amount), 'percent': d.percent,
+                           'kind': d.kind, 'already_included': d.already_included, 'source_rows': d.source_rows or []}
+                          for d in i.discounts]}
+
+
+def documents_json(db: Session, upload_id: int | None):
+    if not upload_id:
+        return []
+    return [{'id': d.id, 'position': d.position, 'filename': d.filename, 'mime': d.mime, 'size': d.size,
+             'url': f'/api/documents/{d.id}/file'}
+            for d in db.scalars(select(Document).where(Document.upload_id == upload_id).order_by(Document.position))]
+
+
+# ---------------------------------------------------------------- uploads & documents
+@router.get('/health')
+def health(db: Session = Depends(get_db)):
+    db.execute(select(1))
+    queued = db.scalar(select(func.count()).select_from(Job).where(Job.status.in_(['queued', 'running'])))
+    return {'ok': True, 'jobs_pending': queued}
+
+
+@router.post('/uploads')
+async def upload(files: list[UploadFile] = File(...), db: Session = Depends(get_db)):
+    """1..n files = photos/pages of ONE receipt (in order)."""
+    data = [(f.filename or 'upload', await f.read(), f.content_type) for f in files]
+    try:
+        up = services.create_upload(db, storage(), data)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return upload_json(db, up)
+
+
+def upload_json(db: Session, up: Upload):
+    return {'id': up.id, 'status': up.status, 'error': up.error, 'created_at': up.created_at.isoformat(),
+            'documents': documents_json(db, up.id),
+            'receipts': [receipt_summary(r) for r in db.scalars(select(Receipt).where(Receipt.upload_id == up.id)
+                                                                 .order_by(Receipt.segment))]}
+
+
+@router.get('/uploads')
+def list_uploads(limit: int = 50, db: Session = Depends(get_db)):
+    return [upload_json(db, u) for u in db.scalars(select(Upload).order_by(Upload.id.desc()).limit(limit))]
+
+
+@router.get('/uploads/{upload_id}')
+def get_upload(upload_id: int, db: Session = Depends(get_db)):
+    return upload_json(db, _get(db, Upload, upload_id))
+
+
+@router.post('/uploads/{upload_id}/reprocess')
+def reprocess(upload_id: int, db: Session = Depends(get_db)):
+    up = _get(db, Upload, upload_id)
+    up.status, up.error = 'queued', None
+    services.enqueue(db, 'extract', upload_id=up.id)
+    db.commit()
+    return upload_json(db, up)
+
+
+@router.delete('/uploads/{upload_id}')
+def delete_upload(upload_id: int, db: Session = Depends(get_db)):
+    db.delete(_get(db, Upload, upload_id))
+    db.commit()
+    return {'deleted': upload_id}
+
+
+@router.get('/documents/{doc_id}/file')
+def document_file(doc_id: int, db: Session = Depends(get_db)):
+    d = _get(db, Document, doc_id)
+    return FileResponse(storage().path(d.path), media_type=d.mime, filename=d.filename)
+
+
+# ---------------------------------------------------------------- receipts
+@router.get('/receipts')
+def list_receipts(status: str | None = None, store_id: int | None = None, q: str | None = None,
+                  date_from: date | None = None, date_to: date | None = None, limit: int = 100, offset: int = 0,
+                  db: Session = Depends(get_db)):
+    stmt = select(Receipt).options(selectinload(Receipt.items), selectinload(Receipt.store),
+                                   selectinload(Receipt.upload).selectinload(Upload.documents))
+    if status:
+        stmt = stmt.where(Receipt.status == status)
+    if store_id:
+        stmt = stmt.where(Receipt.store_id == store_id)
+    if date_from:
+        stmt = stmt.where(Receipt.purchase_date >= date_from)
+    if date_to:
+        stmt = stmt.where(Receipt.purchase_date <= date_to)
+    if q:
+        stmt = stmt.where(Receipt.items.any(ReceiptItem.raw_text.ilike(f'%{q}%')))
+    stmt = stmt.order_by(Receipt.purchase_date.desc().nulls_first(), Receipt.purchase_time.desc().nulls_last(),
+                         Receipt.id.desc()).limit(limit).offset(offset)
+    return [receipt_summary(r) for r in db.scalars(stmt)]
+
+
+@router.get('/receipts/{receipt_id}')
+def get_receipt(receipt_id: int, db: Session = Depends(get_db)):
+    r = _get(db, Receipt, receipt_id)
+    cat_paths = taxonomy.paths(db)
+    dup = db.get(Receipt, r.duplicate_of_id) if r.duplicate_of_id else None
+    run = services.latest_run(db, r.id)
+    return {**receipt_summary(r), 'payment_methods': r.payment_methods, 'card_last4': r.card_last4, 'vat': r.vat,
+            'tse': {'till_serial': r.tse_till_serial, 'transaction_number': r.tse_transaction,
+                    'signature_counter': r.tse_signature_counter},
+            'printed_savings': _f(r.printed_savings), 'notes': r.notes, 'validation': r.validation,
+            'duplicate_of': dup and receipt_summary(dup), 'duplicate_level': r.duplicate_level,
+            'duplicate_resolution': r.duplicate_resolution,
+            'items': [item_json(i, cat_paths) for i in r.items],
+            'adjustments': [{'id': a.id, 'raw_text': a.raw_text, 'amount': _f(a.amount), 'kind': a.kind,
+                             'reduces_vat_base': a.reduces_vat_base, 'vat_code': a.vat_code,
+                             'candidate_article': a.candidate_article, 'source_rows': a.source_rows or []}
+                            for a in r.adjustments],
+            'documents': documents_json(db, r.upload_id),
+            'rows': run.rows if run else None, 'pages': run.pages if run else [],
+            'has_second_opinion': bool(run and run.second_opinion and run.second_opinion.get('receipt')),
+            'json': services.receipt_to_json(r)}
+
+
+@router.get('/receipts/{receipt_id}/debug')
+def debug(receipt_id: int, db: Session = Depends(get_db)):
+    r = _get(db, Receipt, receipt_id)
+    runs = db.scalars(select(ExtractionRun).where(ExtractionRun.receipt_id == r.id)
+                      .order_by(ExtractionRun.id.desc())).all()
+    current = services.receipt_to_json(r)
+    return {'receipt_id': r.id, 'upload_id': r.upload_id, 'segment': r.segment, 'status': r.status,
+            'verified': r.verified, 'validation': r.validation, 'review_reasons': r.review_reasons,
+            'documents': documents_json(db, r.upload_id), 'current': current,
+            'runs': [{'id': x.id, 'created_at': x.created_at.isoformat(), 'method': x.method, 'rows': x.rows,
+                      'pages': x.pages, 'instructions': x.instructions, 'trace': x.trace, 'usage': x.usage,
+                      'result': x.result, 'validation': x.validation, 'second_opinion': x.second_opinion,
+                      'seconds': x.seconds} for x in runs]}
+
+
+@router.put('/receipts/{receipt_id}')
+def correct_receipt(receipt_id: int, data: dict = Body(...), db: Session = Depends(get_db)):
+    r = _get(db, Receipt, receipt_id)
+    services.correct(db, r, data)
+    return get_receipt(receipt_id, db)
+
+
+@router.post('/receipts/{receipt_id}/validate')
+def validate_draft(receipt_id: int, data: dict = Body(...), db: Session = Depends(get_db)):
+    """Checks for an unsaved draft (live highlighting while editing); changes nothing."""
+    run = services.latest_run(db, _get(db, Receipt, receipt_id).id)
+    return validate.run(data, run.rows if run else None)
+
+
+@router.post('/receipts/{receipt_id}/confirm')
+def confirm_receipt(receipt_id: int, db: Session = Depends(get_db)):
+    services.confirm(db, _get(db, Receipt, receipt_id))
+    return get_receipt(receipt_id, db)
+
+
+@router.post('/receipts/{receipt_id}/use-second-opinion')
+def use_second_opinion(receipt_id: int, db: Session = Depends(get_db)):
+    r = _get(db, Receipt, receipt_id)
+    run = services.latest_run(db, r.id)
+    if not (run and run.second_opinion and run.second_opinion.get('receipt')):
+        raise HTTPException(400, 'no second opinion available')
+    services.apply_json(db, r, run.second_opinion['receipt'], (run.trace or {}).get('chain'))
+    services.refresh_review(db, r, None)
+    services.enqueue(db, 'match', receipt_id=r.id)
+    db.commit()
+    return get_receipt(receipt_id, db)
+
+
+@router.post('/receipts/{receipt_id}/duplicate')
+def duplicate(receipt_id: int, resolution: str = Body(..., embed=True), db: Session = Depends(get_db)):
+    try:
+        services.resolve_duplicate(db, _get(db, Receipt, receipt_id), resolution)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return get_receipt(receipt_id, db)
+
+
+@router.post('/receipts/{receipt_id}/date')
+def set_date(receipt_id: int, date_: date | None = Body(None, alias='date', embed=True), db: Session = Depends(get_db)):
+    """Missing date on the receipt: the user enters it, or sends null to use the upload date."""
+    services.set_date(db, _get(db, Receipt, receipt_id), date_)
+    return get_receipt(receipt_id, db)
+
+
+@router.put('/items/{item_id}/pack')
+def set_item_pack(item_id: int, size: Decimal | None = Body(None), unit: str | None = Body(None),
+                  db: Session = Depends(get_db)):
+    """Content of one pack, e.g. {size: 500, unit: 'g'}; null size removes it."""
+    item = _get(db, ReceiptItem, item_id)
+    try:
+        services.set_pack(db, item, size, unit)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return get_receipt(item.receipt_id, db)
+
+
+@router.post('/receipts')
+def manual_receipt(data: dict = Body(...), db: Session = Depends(get_db)):
+    r = services.create_manual(db, data)
+    return get_receipt(r.id, db)
+
+
+@router.delete('/receipts/{receipt_id}')
+def delete_receipt(receipt_id: int, db: Session = Depends(get_db)):
+    db.delete(_get(db, Receipt, receipt_id))
+    db.commit()
+    return {'deleted': receipt_id}
+
+
+@router.put('/items/{item_id}/product')
+def set_item_product(item_id: int, product_name: str = Body(...), category_id: str | None = Body(None),
+                     db: Session = Depends(get_db)):
+    item = _get(db, ReceiptItem, item_id)
+    if category_id and category_id not in taxonomy.leaves(db):
+        raise HTTPException(400, f'{category_id} is not a leaf category')
+    p = services.assign_product(db, item, product_name, category_id)
+    return {'product_id': p.id, 'name': p.name, 'category_id': p.category_id}
+
+
+# ---------------------------------------------------------------- review inbox
+@router.get('/review')
+def review(db: Session = Depends(get_db)):
+    """One queue: every receipt with an open point (checks, unsure products, date, duplicate) + failed uploads."""
+    receipts = db.scalars(select(Receipt).where(Receipt.status == 'needs_review').order_by(Receipt.id)).all()
+    failed = db.scalars(select(Upload).where(Upload.status.in_(['failed', 'duplicate_file']))
+                        .order_by(Upload.id.desc()).limit(50)).all()
+    return {'receipts': [receipt_summary(r) for r in receipts],
+            'uploads': [upload_json(db, u) for u in failed]}
+
+
+# ---------------------------------------------------------------- taxonomy & products
+@router.get('/categories')
+def categories(db: Session = Depends(get_db)):
+    paths = taxonomy.paths(db)
+    leaves = taxonomy.leaves(db)
+    return [{'id': c.id, 'name': c.name, 'parent_id': c.parent_id, 'path': paths.get(c.id), 'synonyms': c.synonyms,
+             'is_leaf': c.id in leaves} for c in db.scalars(select(Category).where(Category.active.is_(True)).order_by(Category.id))]
+
+
+@router.post('/products')
+def create_product(name: str = Body(...), category_id: str = Body(...), db: Session = Depends(get_db)):
+    if not name.strip():
+        raise HTTPException(400, 'product name must not be empty')
+    if category_id not in taxonomy.leaves(db):
+        raise HTTPException(400, f'{category_id} is not a leaf category')
+    p = services.create_product(db, name, category_id)
+    return {'id': p.id, 'name': p.name, 'category_id': p.category_id}
+
+
+@router.delete('/products/{product_id}')
+def delete_product(product_id: int, db: Session = Depends(get_db)):
+    try:
+        services.delete_product(db, _get(db, Product, product_id))
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    return {'deleted': product_id}
+
+
+@router.put('/products/{product_id}')
+def edit_product(product_id: int, name: str | None = Body(None), category_id: str | None = Body(None),
+                 db: Session = Depends(get_db)):
+    product = _get(db, Product, product_id)
+    if name is not None and not name.strip():
+        raise HTTPException(400, 'product name must not be empty')
+    if category_id and category_id not in taxonomy.leaves(db):
+        raise HTTPException(400, f'{category_id} is not a leaf category')
+    p = services.edit_product(db, product, name, category_id)
+    return {'id': p.id, 'name': p.name, 'category_id': p.category_id, 'merged': p.id != product_id}
+
+
+@router.post('/taxonomy/sync')
+def sync_taxonomy(db: Session = Depends(get_db)):
+    return taxonomy.sync(db, get_settings().taxonomy_file)
+
+
+@router.get('/products')
+def products(q: str | None = None, category_id: str | None = None, limit: int = 200, db: Session = Depends(get_db)):
+    stmt = (select(Product, func.count(ReceiptItem.id), func.max(Receipt.purchase_date), func.sum(ReceiptItem.paid_total))
+            .outerjoin(ReceiptItem, ReceiptItem.product_id == Product.id)
+            .outerjoin(Receipt, Receipt.id == ReceiptItem.receipt_id)
+            .group_by(Product.id).order_by(func.count(ReceiptItem.id).desc(), Product.name).limit(limit))
+    if q:
+        stmt = stmt.where(Product.name.ilike(f'%{q}%'))
+    if category_id:
+        stmt = stmt.where(or_(Product.category_id == category_id, Product.category_id.like(category_id + '.%')))
+    paths = taxonomy.paths(db)
+    return [{'id': p.id, 'name': p.name, 'category_id': p.category_id, 'category_path': paths.get(p.category_id),
+             'base_unit': p.base_unit, 'confirmed': p.confirmed, 'purchases': n,
+             'last_bought': last and last.isoformat(), 'spent': round(float(spent or 0), 2)}
+            for p, n, last, spent in db.execute(stmt)]
+
+
+@router.get('/products/{product_id}')
+def product_detail(product_id: int, db: Session = Depends(get_db)):
+    """Price history: per purchase list price, paid price, unit price, store, discounts."""
+    p = _get(db, Product, product_id)
+    items = db.scalars(select(ReceiptItem).join(Receipt).where(ReceiptItem.product_id == p.id,
+                                                               Receipt.status != 'duplicate')
+                       .order_by(Receipt.purchase_date)).all()
+    history = []
+    for i in items:
+        history.append({'item_id': i.id, 'receipt_id': i.receipt_id, 'raw_text': i.raw_text,
+                        'date': i.receipt.purchase_date and i.receipt.purchase_date.isoformat(),
+                        'store': store_json(i.receipt.store), 'count': _f(i.count), 'pack_size': _f(i.pack_size),
+                        'amount': _f(i.amount), 'amount_unit': i.amount_unit,
+                        'list_price': _f(i.line_total), 'paid_price': _f(i.paid_total),
+                        'unit_price_normalized': _f(i.unit_price_normalized),
+                        'discounts': [{'kind': d.kind, 'amount': _f(d.amount), 'raw_text': d.raw_text}
+                                      for d in i.discounts]})
+    totals = defaultdict(lambda: {'amount': 0.0, 'spent': 0.0, 'purchases': 0})
+    for h in history:
+        t = totals[h['amount_unit'] or 'pcs']
+        t['amount'] += h['amount'] or 0
+        t['spent'] += h['paid_price'] or 0
+        t['purchases'] += 1
+    return {'id': p.id, 'name': p.name, 'category_id': p.category_id,
+            'category_path': taxonomy.paths(db).get(p.category_id), 'base_unit': p.base_unit, 'history': history,
+            'totals': [{'unit': u, 'amount': round(t['amount'], 3), 'spent': round(t['spent'], 2),
+                        'purchases': t['purchases'], 'avg_price': round(t['spent'] / t['amount'], 2) if t['amount'] else None}
+                       for u, t in totals.items()]}

@@ -1,0 +1,41 @@
+"""Maintenance commands:
+  python -m app.cli rematch             re-run product matching + quantities for all receipts
+  python -m app.cli recategorize        let the LLM re-file unconfirmed products after taxonomy changes
+  python -m app.cli demo [--weeks N]    add made-up receipts (source 'demo') for trying out the dashboard
+  python -m app.cli demo --clear        remove them again"""
+import sys
+
+from sqlalchemy import select
+
+from . import demo, matching, services
+from .config import get_settings
+from .db import session_scope
+from .models import Receipt
+
+
+def rematch() -> int:
+    with session_scope() as db:
+        ids = db.scalars(select(Receipt.id)).all()
+        for rid in ids:
+            services.enqueue(db, 'match', receipt_id=rid)
+    return len(ids)
+
+
+def main(args: list[str]) -> str:
+    if args == ['rematch']:
+        return f'queued matching for {rematch()} receipts (the worker processes them)'
+    if args == ['recategorize']:
+        with session_scope() as db:
+            changes = matching.recategorize(db, get_settings())
+        return '\n'.join(f'{name}: {old} -> {new}' for name, old, new in changes) + f'\n{len(changes)} products moved'
+    if args == ['demo', '--clear']:
+        with session_scope() as db:
+            return f'removed {demo.clear(db)} demo receipts'
+    if args[:1] == ['demo'] and (len(args) == 1 or (len(args) == 3 and args[1] == '--weeks' and args[2].isdigit())):
+        with session_scope() as db:
+            return f'added {demo.generate(db, weeks=int(args[2]) if len(args) == 3 else 26)} demo receipts'
+    sys.exit(__doc__)
+
+
+if __name__ == '__main__':
+    print(main(sys.argv[1:]))
