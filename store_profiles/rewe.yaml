@@ -1,0 +1,11 @@
+chain: rewe
+version: 1
+source: hand-written during lab 2026-12-08 (to be replaced by generated profiles)
+names:
+- REWE
+- R E W E
+- rewe.de
+identifiers: []
+layout_notes: Quantity row 'n Stk x unit_price' BELOW the article; the article row holds the total. PFAND rows with
+  their own 'n Stk x' row = deposit. Trailing '*' = article without PAYBACK points (ignore). 'Geg. VISA/Mastercard/BAR'
+  = payment.

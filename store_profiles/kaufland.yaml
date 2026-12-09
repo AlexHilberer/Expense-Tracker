@@ -1,0 +1,10 @@
+chain: kaufland
+version: 1
+source: hand-written during lab 2026-12-08 (to be replaced by generated profiles)
+names:
+- Kaufland
+- KAUFLAND
+identifiers: []
+layout_notes: 'Quantity ''n * unit_price'' on the article row or on the row BELOW the article (that row holds the
+  total). Weight row below the name. ''Sie sparen xx% oder y EUR!'' = markdown_sticker, already_included=true. ''Pfandartikel''
+  = deposit. Older receipts: underlined category headings. Blue thermal paper: low contrast.'

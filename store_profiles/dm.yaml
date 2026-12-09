@@ -1,0 +1,11 @@
+chain: dm
+version: 1
+source: hand-written during lab 2026-12-08 (to be replaced by generated profiles)
+names:
+- dm-drogerie markt
+- dm.de
+identifiers: []
+layout_notes: 'Quantity prefix ''n x unit_price Name   total  vat''; trailing 1/2 = VAT code. Coupons follow ''Zwischensumme'':
+  ''dm-Rabatte auf rabattfähige Artikel'' = store_coupon (reduces VAT base; attach only if the article is clearly
+  named), ''Partner-Rabatte auf rabattfähige Artikel'' = manufacturer coupons -> receipt_adjustments kind partner_coupon
+  (check reduces_vat_base with the VAT block).'

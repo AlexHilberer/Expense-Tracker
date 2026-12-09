@@ -1,0 +1,179 @@
+# Category taxonomy (SYSTEM_SKETCH.md 8). Source of truth; synced into the DB on app start.
+#
+# Rules:
+# - `id` is a stable slug and NEVER reused or changed. Moving a node = move it in the tree, keep its id.
+#   Renaming = change `name` only. Removing a node marks it inactive in the DB (history stays intact).
+# - Merging/splitting nodes: add `replaces: [old.id, ...]` on the target node (products are re-pointed on sync).
+# - `synonyms` help the LLM and matching. Top level = spending area.
+# - Products sit only in leaves, and every leaf is at least 2 levels deep with a concrete name (no catch-alls).
+- id: food.produce
+  name: Obst & Gemüse
+  children:
+    - {id: food.produce.fruit, name: Obst, synonyms: [Äpfel, Bananen, Beeren, Zitrusfrüchte, Trauben]}
+    - {id: food.produce.vegetables, name: Gemüse, synonyms: [Tomaten, Gurken, Paprika, Zwiebeln, Karotten]}
+    - {id: food.produce.salad, name: Salat & Kräuter, synonyms: [Eisbergsalat, Petersilie, Basilikum]}
+    - {id: food.produce.potatoes, name: Kartoffeln}
+    - {id: food.produce.mushrooms, name: Pilze}
+    - {id: food.produce.nuts_dried, name: Nüsse & Trockenfrüchte, synonyms: [Studentenfutter, Rosinen, Saaten]}
+- id: food.bakery
+  name: Brot & Backwaren
+  children:
+    - {id: food.bakery.bread, name: Brot, synonyms: [Bauernbrot, Vollkornbrot, Ciabatta]}
+    - {id: food.bakery.toast_crisp, name: Toast & Knäckebrot, synonyms: [Sandwichtoast, Buttertoast, Knäckebrot]}
+    - {id: food.bakery.rolls, name: Brötchen & Kleingebäck, synonyms: [Croissant, Brezel]}
+    - {id: food.bakery.cake, name: Kuchen & Feingebäck}
+- id: food.dairy
+  name: Molkereiprodukte & Eier
+  children:
+    - {id: food.dairy.milk, name: Milch, synonyms: [H-Milch, Frischmilch, Hafermilch]}
+    - {id: food.dairy.milk_drinks, name: Milchgetränke & Kakao, synonyms: [Kakao, Drink, Actimel]}
+    - {id: food.dairy.yogurt, name: Joghurt & Quark, synonyms: [Skyr, Quark]}
+    - {id: food.dairy.desserts, name: Pudding & Desserts, synonyms: [Mousse, Grießbrei, Quarkdessert]}
+    - {id: food.dairy.cream, name: Sahne & Schmand}
+    - {id: food.dairy.butter, name: Butter & Margarine}
+    - {id: food.dairy.cheese, name: Schnitt- & Hartkäse, synonyms: [Gouda, Emmentaler, Edamer, Parmesan]}
+    - {id: food.dairy.soft_cheese, name: "Frisch-, Weich- & Schmelzkäse", synonyms: [Feta, Mozzarella, Frischkäse, Camembert]}
+    - {id: food.dairy.eggs, name: Eier}
+    - {id: food.dairy.plant_based, name: Pflanzliche Alternativen, synonyms: [Tofu, vegan]}
+- id: food.meat
+  name: Fleisch, Wurst & Fisch
+  children:
+    - {id: food.meat.fresh, name: "Rind, Schwein & Wild", synonyms: [Kotelett, Gulasch, Steak]}
+    - {id: food.meat.poultry, name: Geflügel, synonyms: [Hähnchen, Pute]}
+    - {id: food.meat.minced, name: Hackfleisch, synonyms: [Hack, Gehacktes, gemischtes Hackfleisch]}
+    - {id: food.meat.sausage, name: Würstchen & Aufschnitt, synonyms: [Wiener, Bratwurst, Fleischwurst]}
+    - {id: food.meat.ham, name: Schinken & Speck, synonyms: [Kochschinken, Katenschinken, Bacon]}
+    - {id: food.meat.salami, name: Salami & Rohwurst, synonyms: [Salami, Chorizo, Mettwurst]}
+    - {id: food.meat.fish, name: Fisch & Meeresfrüchte, synonyms: [Lachs, Hering, Thunfisch, Surimi]}
+    - {id: food.meat.meat_alternatives, name: Fleischersatz}
+- id: food.frozen
+  name: Tiefkühlkost
+  children:
+    - {id: food.frozen.pizza, name: Pizza & Snacks}
+    - {id: food.frozen.vegetables, name: TK-Gemüse & Kräuter}
+    - {id: food.frozen.ice_cream, name: Speiseeis}
+    - {id: food.frozen.meals, name: Fertiggerichte & Fisch (TK)}
+- id: cooking
+  name: Kochen & Backen
+  children:
+  - {id: food.pantry.pasta_rice, name: "Nudeln, Reis & Getreide", synonyms: [Penne, Spaghetti, Couscous]}
+  - {id: food.pantry.flour_baking, name: Mehl & Backzutaten, synonyms: [Zucker, Hefe, Pizzateig]}
+  - {id: food.pantry.oil_vinegar, name: Öl & Essig, synonyms: [Balsamico, Olivenöl]}
+  - {id: food.pantry.spices, name: Gewürze & Würzmittel, synonyms: [Salz, Pfeffer, Brühe]}
+  - {id: food.pantry.sauces, name: Saucen & Dressings, synonyms: [Ketchup, Senf, Pesto]}
+- id: breakfast
+  name: Frühstück & Aufstrich
+  children:
+  - {id: food.pantry.cereals, name: Müsli & Frühstück, synonyms: [Haferflocken, Cornflakes]}
+  - {id: food.pantry.spreads, name: Brotaufstrich, synonyms: [Marmelade, Honig, Nutella]}
+- id: prepared
+  name: Konserven & Fertiggerichte
+  children:
+  - {id: food.pantry.canned, name: Konserven, synonyms: [Dose, Mais, Bohnen]}
+  - {id: food.pantry.ready_meals, name: Fertiggerichte & Suppen, synonyms: [Maultaschen, Kartoffelpüree]}
+  - {id: food.pantry.deli, name: Feinkost & Antipasti, synonyms: [Oliven, Tapas]}
+  - {id: food.pantry.international, name: Internationale Küche, synonyms: [Tortillas, Hummus, Oliven]}
+- id: food.snacks
+  name: Süßwaren & Snacks
+  children:
+    - {id: food.snacks.chocolate, name: Schokolade & Pralinen}
+    - {id: food.snacks.bars, name: Riegel, synonyms: [Schokoriegel, Müsliriegel]}
+    - {id: food.snacks.gummies, name: "Fruchtgummi, Bonbons & Kaugummi", synonyms: [Gummibärchen, Pastillen]}
+    - {id: food.snacks.seasonal, name: Oster- & Weihnachtssüßigkeiten, synonyms: [Schokohase, Lebkuchen, Marzipan]}
+    - {id: food.snacks.biscuits, name: Kekse & Waffeln}
+    - {id: food.snacks.salty, name: Chips & salzige Snacks, synonyms: [Chips, Brezeln, Erdnüsse]}
+- id: baby
+  name: Baby
+  children:
+    - {id: food.baby, name: Babynahrung & Brei, synonyms: [Brei, Milchpulver]}
+    - {id: drugstore.baby, name: Babypflege & Windeln, synonyms: [Feuchttücher, Windeln]}
+- id: drinks
+  name: Getränke
+  children:
+    - {id: drinks.water, name: Mineralwasser, synonyms: [Wasser, Sprudel, Medium, Still, Classic]}
+    - {id: drinks.flavored_water, name: Schorle & Aromawasser, synonyms: [Apfelschorle, Wasser mit Geschmack]}
+    - {id: drinks.soft, name: Cola & Limonade, synonyms: [Cola, Limo, Fanta, Sprite]}
+    - {id: drinks.iced_tea, name: Eistee, synonyms: [Fuze, Nestea]}
+    - {id: drinks.juice, name: Saft & Nektar, synonyms: [Orangensaft]}
+    - {id: drinks.coffee_tea, name: Kaffee, synonyms: [Bohnen, Kapseln, Latte, Instant]}
+    - {id: drinks.tea, name: Tee, synonyms: [Früchtetee, Kräutertee]}
+    - {id: drinks.beer, name: Bier & Biermischgetränke, synonyms: [Radler, Pils]}
+    - {id: drinks.wine, name: Wein & Sekt}
+    - {id: drinks.spirits, name: Spirituosen}
+    - {id: drinks.energy_sports, name: Energy- & Sportgetränke, synonyms: [Protein Drink]}
+- id: drugstore
+  name: Drogerie & Körperpflege
+  children:
+    - {id: drugstore.oral, name: Mund- & Zahnpflege, synonyms: [Zahncreme, Zahnbürste]}
+    - {id: drugstore.hair, name: Haarpflege, synonyms: [Shampoo, Spülung]}
+    - {id: drugstore.body, name: Körperpflege & Duschen, synonyms: [Duschgel, Deo, Creme]}
+    - {id: drugstore.face_cosmetics, name: Gesichtspflege & Kosmetik}
+    - {id: drugstore.hygiene, name: Damenhygiene & Inkontinenz, synonyms: [Binden, Tampons, Einlagen]}
+    - {id: drugstore.health, name: Gesundheit & Nahrungsergänzung, synonyms: [Vitamine, Brausetabletten, Pflaster]}
+    - {id: drugstore.paper, name: Papierwaren & Taschentücher, synonyms: [Toilettenpapier, Küchenrolle]}
+- id: household
+  name: Haushalt
+  children:
+    - {id: household.cleaning, name: Putz- & Reinigungsmittel, synonyms: [Spülmittel, Reiniger, Desinfektion]}
+    - {id: household.laundry, name: Waschmittel & Wäschepflege, synonyms: [Weichspüler, Maschinenpflege]}
+    - {id: household.dishwasher, name: Spülmaschinenmittel}
+    - {id: household.bags_foil, name: "Müllbeutel, Folien & Beutel", synonyms: [Alufolie, Frischhaltefolie, Gefrierbeutel, Backpapier], replaces: [household.consumables]}
+    - {id: household.batteries_light, name: Batterien & Leuchtmittel, synonyms: [Glühbirne, LED]}
+    - {id: household.home_deco, name: Deko, synonyms: [Weihnachtsdeko, Osterdeko]}
+    - {id: household.candles_scent, name: Kerzen & Raumduft, synonyms: [Duftkerze, Duftspray]}
+    - {id: household.textiles, name: Heimtextilien, synonyms: [Bettwäsche, Kissen, Handtücher]}
+    - {id: household.kitchen, name: Küchenbedarf & Geschirr}
+    - {id: household.plants_garden, name: Pflanzen & Garten, synonyms: [Blumen, Erde]}
+    - {id: household.diy, name: Baumarkt & Werkzeug}
+    - {id: household.pets, name: Tierbedarf, synonyms: [Katzenfutter, Hundefutter]}
+- id: clothing
+  name: Bekleidung & Schuhe
+  children:
+    - {id: clothing.women, name: Damenbekleidung}
+    - {id: clothing.men, name: Herrenbekleidung}
+    - {id: clothing.kids, name: Kinderbekleidung}
+    - {id: clothing.underwear_socks, name: Wäsche & Strümpfe, synonyms: [Strumpfhose, Socken]}
+    - {id: clothing.shoes, name: Schuhe}
+    - {id: clothing.accessories, name: Accessoires}
+- id: electronics
+  name: Elektronik & Medien
+  children:
+    - {id: electronics.devices, name: Geräte & Zubehör, synonyms: [Kabel, Batterien, Kamera]}
+    - {id: electronics.media, name: "Bücher, Zeitschriften & Medien"}
+- id: leisure
+  name: Freizeit & Hobby
+  children:
+    - {id: leisure.toys, name: Spielzeug, synonyms: [Wasserpistole]}
+    - {id: leisure.sports, name: Sport & Outdoor}
+    - {id: leisure.events, name: Veranstaltungen & Eintritt}
+    - {id: leisure.stationery, name: Schreibwaren & Basteln}
+    - {id: leisure.gifts, name: Geschenke & Karten}
+- id: eating_out
+  name: Essen & Trinken unterwegs
+  children:
+    - {id: eating_out.restaurant, name: Restaurant & Imbiss, synonyms: [Fast Food, Döner, Pizza], replaces: [eating_out.fast_food]}
+    - {id: eating_out.cafe_bakery, name: Café & Bäckerei, synonyms: [Kaffee to go, Croissant], replaces: [eating_out.hot_drinks_to_go]}
+- id: mobility
+  name: Mobilität
+  children:
+    - {id: mobility.fuel, name: Kraftstoff, synonyms: [Super, Diesel, E10]}
+    - {id: mobility.charging, name: Laden (E-Auto)}
+    - {id: mobility.car_care, name: Autopflege & Zubehör, synonyms: [Wäsche, Scheibenwischwasser]}
+    - {id: mobility.public_transport, name: ÖPNV & Bahn}
+    - {id: mobility.parking, name: Parken & Maut}
+- id: health
+  name: Gesundheit
+  children:
+    - {id: health.pharmacy, name: Apotheke & Medikamente}
+    - {id: health.optics, name: Optik & Hilfsmittel}
+- id: services
+  name: Dienstleistungen & Gebühren
+  children:
+    - {id: services.bags, name: Tragetaschen & Kassenkartons, synonyms: [Tüte, Kassenkarton]}
+    - {id: services.fees, name: Gebühren & Service}
+    - {id: services.gift_cards, name: Gutscheine & Guthabenkarten}
+- id: tobacco
+  name: Tabak & Zubehör
+  children:
+    - {id: tobacco.cigarettes, name: Zigaretten & Tabak, replaces: [tobacco]}
+    - {id: tobacco.accessories, name: Zubehör & E-Zigaretten, synonyms: [Feuerzeug, Liquid, Filter]}

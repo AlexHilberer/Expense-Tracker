@@ -1,0 +1,10 @@
+chain: globus
+version: 1
+source: hand-written during lab 2026-12-08 (to be replaced by generated profiles)
+names:
+- Globus
+- GLOBUS
+- globus
+identifiers: []
+layout_notes: Decimal POINT. Weight/quantity rows 'w x unit_price' BEFORE their article. '#<digits>' rows are article
+  codes of the FOLLOWING article. 'ZW-SUMME' subtotal, 'TOTAL' to pay.

@@ -1,0 +1,9 @@
+chain: takko
+version: 1
+source: hand-written during lab 2026-12-08 (to be replaced by generated profiles)
+names:
+- TAKKO
+- Takko
+identifiers: []
+layout_notes: Article row holds the original price; row 'Rabatt xx%  -amount  paid  paid' below it = markdown_sticker.
+  'Gesamtrabatt' = printed_savings_summary.

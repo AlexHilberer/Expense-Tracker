@@ -1,0 +1,13 @@
+chain: netto
+version: 1
+source: hand-written during lab 2026-12-08 (to be replaced by generated profiles)
+names:
+- NETTO-ONLINE
+- netto-online
+- Marken-Discount
+identifiers:
+- DE133822409
+- NTO-000
+layout_notes: 'Quantity row ''n x unit_price'' BEFORE its article. Weight row ''0,886 kg x 1,29 EUR/kg'' may follow
+  the article. ''0,40 € Rabatt <name>'' / ''0.20€ Rabatt'' = app_coupon (Netto plus App). ''Aktionsersparnis'' may
+  exceed the printed discount rows (offer prices already reduced). Cash: ''Bar EUR'' given, ''Rückgeld'' change.'

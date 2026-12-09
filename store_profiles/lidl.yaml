@@ -1,0 +1,13 @@
+chain: lidl
+version: 1
+source: hand-written during lab 2026-12-08 (to be replaced by generated profiles)
+names:
+- LIDL
+- LiDL
+- Lidl Plus
+identifiers:
+- DE813388823
+- LDL-000
+layout_notes: 'Quantity inline ''unit_price x qty   total''. Discount rows indented below the article: ''Preisvorteil''/''Rabattaktion''
+  = promo, ''Lidl Plus Rabatt'' = app_coupon, ''RABATT xx%'' = markdown_sticker. Non-food names end with an article
+  number like ''-0523777'' (keep it in raw_text).'
