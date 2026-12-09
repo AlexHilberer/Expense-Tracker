@@ -1,0 +1,3 @@
+# Python >= 3.10. System dependency: poppler-utils (pdftotext).
+Pillow>=10
+numpy>=1.24   # only for `simulate`
