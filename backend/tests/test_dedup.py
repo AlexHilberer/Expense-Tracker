@@ -64,3 +64,17 @@ def test_without_store_the_lines_must_match(client, fakes):
     fakes.receipt['lines'][0]['raw_text'] = 'Ganz anderer Artikel'
     different = _receipt_of(client, _jpeg(60))
     assert not any(x['kind'] == 'duplicate' for x in different['review_reasons'])
+
+
+def test_confirmed_duplicate_can_be_counted_again(client, fakes):
+    first = _receipt_of(client, _jpeg(61))
+    second = _receipt_of(client, _jpeg(62))
+    assert second['duplicate_level'] == 'tse'
+    client.post(f"/api/receipts/{second['id']}/duplicate", json={'resolution': 'same_purchase'})
+    assert client.get('/api/stats/overview').json()['receipts'] == 1
+    r = client.post(f"/api/receipts/{second['id']}/duplicate", json={'resolution': 'bought_twice'}).json()
+    assert r['status'] == 'done' and not r['review_reasons']
+    assert client.get('/api/stats/overview').json()['receipts'] == 2
+    for rec in (first, second):                    # re-checking either side keeps both counted
+        again = client.put(f"/api/receipts/{rec['id']}", json=rec['json']).json()
+        assert again['status'] == 'done' and not any(x['kind'] == 'duplicate' for x in again['review_reasons'])

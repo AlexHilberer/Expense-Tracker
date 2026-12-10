@@ -14,6 +14,11 @@ from .models import Receipt
 NODATE_MIN_OVERLAP = 0.8
 
 
+def _settled(r: Receipt, cand: Receipt) -> bool:
+    """The user already said these two are separate purchases (on either receipt)."""
+    return any(a.duplicate_resolution == 'bought_twice' and a.duplicate_of_id == b.id for a, b in ((r, cand), (cand, r)))
+
+
 def find(db: Session, r: Receipt) -> tuple[Receipt | None, str | None]:
     others = select(Receipt).where(Receipt.id != r.id, Receipt.status != 'duplicate')
     if r.tse_transaction:
@@ -22,14 +27,14 @@ def find(db: Session, r: Receipt) -> tuple[Receipt | None, str | None]:
             q = q.where(Receipt.tse_till_serial == r.tse_till_serial)
         else:
             q = q.where(Receipt.purchase_date == r.purchase_date, Receipt.total == r.total)
-        if hit := db.scalars(q.order_by(Receipt.id)).first():
+        if hit := next((c for c in db.scalars(q.order_by(Receipt.id)) if not _settled(r, c)), None):
             return hit, 'tse'
     if r.purchase_date and r.total is not None:
         q = others.where(Receipt.purchase_date == r.purchase_date, Receipt.total == r.total)
         if r.store_id:
             q = q.where(Receipt.store_id == r.store_id)
         for cand in db.scalars(q.order_by(Receipt.id)):
-            if r.duplicate_resolution == 'bought_twice' and cand.id == r.duplicate_of_id:
+            if _settled(r, cand):
                 continue
             if r.tse_transaction and cand.tse_transaction and r.tse_transaction != cand.tse_transaction:
                 continue   # different fiscal transactions = certainly two purchases
@@ -58,7 +63,7 @@ def nodate_candidates(db: Session, r: Receipt, limit: int = 3) -> list[Receipt]:
     if r.store_id:
         q = q.where(Receipt.store_id == r.store_id)
     mine = _lines(r)
-    scored = [(_overlap(mine, _lines(c)), c) for c in db.scalars(q)]
+    scored = [(_overlap(mine, _lines(c)), c) for c in db.scalars(q) if not _settled(r, c)]
     if not r.store_id:   # without a store the total alone is too weak
         scored = [(s, c) for s, c in scored if s >= NODATE_MIN_OVERLAP and len(c.items) == len(r.items)]
     scored.sort(key=lambda sc: (-sc[0], -sc[1].id))

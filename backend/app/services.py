@@ -365,8 +365,7 @@ def resolve_duplicate(db: Session, r: Receipt, resolution: str, receipt_id: int 
     elif resolution == 'bought_twice':
         r.duplicate_resolution = 'bought_twice'
         r.review_reasons = [x for x in r.review_reasons if x['kind'] != 'duplicate']
-        if r.status != 'duplicate':
-            r.status = 'needs_review' if r.review_reasons else 'done'
+        r.status = 'needs_review' if r.review_reasons else 'done'   # also undoes a confirmed duplicate
     else:
         raise ValueError('resolution must be same_purchase or bought_twice')
     db.commit()

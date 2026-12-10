@@ -52,6 +52,13 @@ export function ReceiptDetail() {
       {(r.duplicate_of || r.duplicate_candidates.length > 0) && r.duplicate_resolution === null && r.status !== 'duplicate' && (
         <DuplicateCard receipt={r} busy={act.isPending} onResolve={(res, cand) => act.mutate(() => api.duplicate(rid, res, cand))} />
       )}
+      {r.status === 'duplicate' && (
+        <div className="warn-box flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+          <span className="min-w-0 flex-1">Als Duplikat markiert · zählt nicht</span>
+          <button className="btn-light" disabled={act.isPending} onClick={() => act.mutate(() => api.duplicate(rid, 'bought_twice'))}>
+            <Icon name="check" />Doch zählen</button>
+        </div>
+      )}
     </>
   )
 
