@@ -1,11 +1,12 @@
 """End-to-end through the API with a fake extraction pipeline and a fake LLM (DB is real)."""
 import copy
 import io
+import re
 
 from PIL import Image
 
 from app import matching, worker
-from tests.fakes import RECEIPT, fake_llm, jpeg, upload_files, upload_receipt
+from tests.fakes import RECEIPT, explorer, jpeg, upload_files, upload_receipt
 
 def test_upload_extract_match_and_read_back(client, fakes):
     up = upload_files(client, jpeg(1), jpeg(2))
@@ -224,9 +225,9 @@ def test_vat_mismatch_alone_never_asks_the_user(client, fakes):
     assert checks['vat_per_rate'] == 'fail' and r['status'] == 'done' and r['review_reasons'] == []
 
 
-def test_matching_shows_the_product_tree_and_reuses_existing_products(client, fakes, monkeypatch):
+def test_matching_explores_the_catalog_and_reuses_existing_products(client, fakes, monkeypatch):
     seen = []
-    monkeypatch.setattr(matching.llm, 'structured', lambda *a, **kw: seen.append(kw['content'][0]['text']) or fake_llm(*a, **kw))
+    monkeypatch.setattr(matching.llm, 'respond', explorer(seen=seen))
     upload_files(client, jpeg(19))
     worker.drain()
     fakes.receipt['tse']['transaction_number'] = '2'
@@ -234,9 +235,12 @@ def test_matching_shows_the_product_tree_and_reuses_existing_products(client, fa
     up = upload_files(client, jpeg(20))
     worker.drain()
     rid = client.get(f"/api/uploads/{up['id']}").json()['receipts'][0]['id']
-    assert 'food.dairy.milk_drinks:' in seen[1] and '#' in seen[1].split('Lines:')[0]
+    prompt = seen[1][0].split('Top-level categories')[1]
+    assert 'food.dairy: ' in prompt and 'food.dairy.milk_drinks' not in prompt     # one level, not the whole tree
+    assert re.search(r'0: #\d+ Kakao - Molkereiprodukte', prompt)                   # fuzzy candidate for the line
     dbg = client.get(f'/api/receipts/{rid}/debug').json()['runs'][0]['trace']['matching']
     assert dbg['reused'] == ['Kakao'] and dbg['new'] == []
+    assert dbg['explored'] == [{'tool': 'search', 'query': 'Weihenst. Kakao Vanille 1L'}] and dbg['usage']['rounds'] == 2
     assert [p['name'] for p in client.get('/api/products').json()] == ['Kakao']
 
 
@@ -345,7 +349,7 @@ def test_llm_can_create_a_new_product_next_to_reusing_existing_ones(client, fake
                            'base_unit': 'kg', 'confidence': 0.95, 'pack_size': None, 'pack_unit': None}
                           for i in range(len(lines))]}, {}
 
-    monkeypatch.setattr(matching.llm, 'structured', fake)
+    monkeypatch.setattr(matching.llm, 'respond', explorer(fake))
     fakes.receipt['tse']['transaction_number'] = '9'
     fakes.receipt['lines'][0]['raw_text'] = 'Taifun Rauchtofu 200g'
     up = upload_files(client, jpeg(25))

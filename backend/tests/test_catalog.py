@@ -4,7 +4,7 @@ import pytest
 from app import matching, taxonomy, worker
 from app.config import get_settings
 from app.models import Category
-from tests.fakes import jpeg, upload_files
+from tests.fakes import explorer, jpeg, upload_files
 
 
 def test_user_category_survives_sync_and_gets_a_readable_id(db, client):
@@ -96,12 +96,10 @@ def _second_product_line(fakes):
 def test_upload_llm_creates_an_unconfirmed_category_shared_by_its_lines(client, fakes, monkeypatch, db):
     _second_product_line(fakes)
     seen = []
-    monkeypatch.setattr(matching.llm, 'structured', _llm_proposing({'parent_id': 'food.dairy', 'name': 'Pürees'}, seen))
+    monkeypatch.setattr(matching.llm, 'respond', explorer(_llm_proposing({'parent_id': 'food.dairy', 'name': 'Pürees'}, seen)))
     up = upload_files(client, jpeg(31))
     worker.drain()
     text, schema = seen[0]
-    groups = text.split('Groups (parent_id for new_category only):\n')[1].split('\n\n')[0]
-    assert 'food.dairy: ' in groups and 'food.dairy.milk:' not in groups
     group_enum = schema['properties']['items']['items']['properties']['new_category']['anyOf'][1]['properties']['parent_id']['enum']
     assert 'food.dairy' in group_enum and 'food.dairy.milk' not in group_enum
     cats = [c for c in client.get('/api/categories').json() if c['source'] == 'llm']
@@ -116,7 +114,7 @@ def test_upload_llm_creates_an_unconfirmed_category_shared_by_its_lines(client, 
 
 
 def test_refused_category_falls_back_to_the_leaf(client, fakes, monkeypatch):
-    monkeypatch.setattr(matching.llm, 'structured', _llm_proposing({'parent_id': 'food.dairy', 'name': 'Sonstiges'}))
+    monkeypatch.setattr(matching.llm, 'respond', explorer(_llm_proposing({'parent_id': 'food.dairy', 'name': 'Sonstiges'})))
     up = upload_files(client, jpeg(32))
     worker.drain()
     assert not [c for c in client.get('/api/categories').json() if c['source'] == 'llm']

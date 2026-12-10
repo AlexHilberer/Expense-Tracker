@@ -1,6 +1,7 @@
 """Fake extraction pipeline and fake LLM shared by the API tests (DocInt and the LLM are never called)."""
 import copy
 import io
+import json
 import re
 
 from PIL import Image
@@ -63,10 +64,28 @@ def fake_llm(settings, *, instructions, content, schema, name='result', model=No
     assert name == 'products'
     text = content[0]['text']
     lines = text.split('Lines:\n')[1].splitlines()
-    known = re.search(r'#(\d+) Kakao\n', text)                  # behaves like the real model: reuse from the tree
+    known = re.search(r'#(\d+) Kakao\b', text)                 # behaves like the real model: reuse what it found
     return {'items': [{'index': i, 'product_id': int(known[1]) if known else None, 'product': 'Kakao', 'category': 'food.dairy.milk_drinks', 'base_unit': 'l',
                        'confidence': 0.95 if 'Kakao' in line else 0.4, 'pack_size': None, 'pack_unit': None}
                       for i, line in enumerate(lines)]}, {}
+
+
+def explorer(answer=fake_llm, seen=None):
+    """Matching model: searches for the first line once, then answers like `answer` on everything it has seen."""
+    def respond(settings, *, instructions, input, tools, schema=None, name='result'):
+        found = [i['output'] for i in input if i.get('type') == 'function_call_output']
+        if tools and not found:
+            first = input[0]['content'].split('Lines:\n')[1].splitlines()[0].split(': ', 1)[1]
+            return {'output': [{'type': 'function_call', 'call_id': 'c1', 'name': 'search',
+                                'arguments': json.dumps({'query': first})}], 'usage': {}}
+        text = '\n'.join(found + [input[0]['content']])             # the lines stay last, as the fakes expect
+        if seen is not None:
+            seen.append((text, schema))
+        res, _ = answer(settings, instructions=instructions, content=[{'type': 'input_text', 'text': text}],
+                        schema=schema, name=name)
+        return {'output': [{'type': 'message', 'content': [{'type': 'output_text', 'text': json.dumps(res)}]}],
+                'usage': {}}
+    return respond
 
 
 def jpeg(color=128):

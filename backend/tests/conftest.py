@@ -62,8 +62,9 @@ def client(db):
 def fakes(monkeypatch):
     """Fake extraction pipeline and LLM; tests tweak `fakes.receipt` and `fakes.chain` before uploading."""
     from app.extraction import llm, pipeline
-    from tests.fakes import FakePipeline, fake_llm
+    from tests.fakes import FakePipeline, explorer, fake_llm
     fp = FakePipeline()
     monkeypatch.setattr(pipeline, 'run', fp)
     monkeypatch.setattr(llm, 'structured', fake_llm)
+    monkeypatch.setattr(llm, 'respond', explorer())
     return fp

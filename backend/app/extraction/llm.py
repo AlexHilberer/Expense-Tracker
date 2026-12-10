@@ -39,6 +39,13 @@ def structured(settings, *, instructions: str, content: list, schema: dict, name
     return json.loads(output_text(res['output'])), usage
 
 
-def respond(settings, *, instructions: str, input: list, tools: list) -> dict:
-    """One Responses API turn with function tools; returns the raw response (`output` items, `usage`)."""
-    return _post(settings, {'instructions': instructions, 'input': input, 'tools': tools, 'parallel_tool_calls': True})
+def respond(settings, *, instructions: str, input: list, tools: list, schema: dict | None = None,
+            name: str = 'result') -> dict:
+    """One Responses API turn with function tools (none = the model must answer); returns the raw response.
+    With `schema` the final answer is strict JSON (`json.loads(output_text(res['output']))`)."""
+    body = {'instructions': instructions, 'input': input}
+    if tools:
+        body |= {'tools': tools, 'parallel_tool_calls': True}
+    if schema:
+        body['text'] = {'format': {'type': 'json_schema', 'name': name, 'strict': True, 'schema': schema}}
+    return _post(settings, body)

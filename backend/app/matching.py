@@ -1,15 +1,17 @@
 """raw article text -> generic product -> category.
 
-Steps: 1) exact alias (store-specific, then global)  2) LLM batch per receipt with the product tree
-(categories and the products already filed under them), so it reuses an existing product before creating one.
+Steps: 1) exact alias (store-specific, then global)  2) LLM batch per receipt that explores the catalog with tools:
+it starts from the top-level categories and fuzzy-search candidates per line, then browses subtrees and searches
+until it can reuse an existing product or create a new one. The prompt no longer grows with the catalog.
 For a missing category it may propose a new leaf under an inner node (unconfirmed, the receipt goes to review).
 Every decision is stored as an alias with source and confidence; user corrections become aliases with
 confidence 1.0, so the next receipt matches without the LLM.
 """
+import json
 import re
 from difflib import SequenceMatcher
 
-from sqlalchemy import func, select
+from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from . import quantities, taxonomy
@@ -19,8 +21,14 @@ from .models import Category, Product, ProductAlias, Receipt, ReceiptItem
 
 INSTRUCTIONS = """You map German receipt article texts to GENERIC products and categories for a personal spending tracker.
 
-You get the product tree: every category with the products already filed under it ('#id name').
-Browse it first: look under the fitting category and its neighbours for the same generic product.
+You get the top-level categories, fuzzy-search candidates per line ('#id name - category path') and two tools:
+browse(category_id) lists a category's subcategories and the products filed there ('' = top level);
+search(query) finds products, learned receipt texts and categories by similarity.
+Explore before you answer: check the candidates, browse the fitting category and its neighbours, and search again
+with expanded abbreviations or synonyms when the candidates don't fit. Search one product per query with a
+few generic words, without store labels or brands ('KLC', 'K-Classic', 'JA!', 'Kaufland'): 'Mozzarella', not a list
+of several products. Call several tools at once (one search per unclear line, one browse per fitting group).
+Take as many steps as you need, then answer.
 You may also CREATE a new product: when no existing product is the same generic thing, set product_id to null and
 give the new product's name and category - that is a normal, expected answer, not a fallback. Never force an article
 onto a product that merely sits in the same category ('Haribo Goldbären' is not 'Schokoriegel'; 'Tofu' is not 'Käse').
@@ -35,19 +43,26 @@ For each input line return:
 - new_category: null in almost every case. The tree is the shared catalog; it may grow, but only for a real gap.
   Propose {parent_id, name} ONLY for a new product when no leaf is the same KIND of product - a close neighbour
   is not enough to force it in ('Kürbispüree' does not belong in 'Babynahrung' unless it is baby food), but a
-  fitting leaf always wins over a new one. parent_id: the most specific group from 'Groups' it belongs under.
+  fitting leaf always wins over a new one. parent_id: the most specific inner category
+  (one with subcategories) it belongs under.
   name: a German shelf-style category name in the style of its siblings (plural where usual, '&' to pair close
   kinds), never a brand, a single product or a catch-all ('Sonstiges', 'Andere', 'Diverses'). Lines of the same new
   kind use the identical parent_id and name. Still set category to the closest existing leaf, and keep
   confidence below 0.8 so the user reviews the new category.
 - base_unit: kg for things priced by weight or typically compared per kg, l for liquids, pcs otherwise.
 - confidence 0..1: how sure you are about product AND category. Cryptic abbreviations you cannot resolve: < 0.6.
+  A line that names only a counter, department or service and not the product ('Metzgerei Bedienung',
+  'Frischetheke', 'Obst/Gemüse', 'Diverses'): < 0.6, the user says what it was.
   Even then give your best concrete guess - never a placeholder like 'Unbekanntes Produkt' or 'Haushaltsartikel'.
 - pack_size + pack_unit: content of ONE pack as printed in the article text ('250g' -> 250 g, 'Kakao 1L' -> 1 l, '6ST' -> 6 pcs, '4x150g' -> 600 g, OCR-glued '300mlD' -> 300 ml). null if no size is printed - never guess from typical pack sizes."""
 
 
 BIG_CHANGE_BELOW = 0.8   # name similarity; typos ('Kakoa' -> 'Kakao') stay above
 RECATEGORIZE_BATCH = 150
+MAX_ROUNDS = 8           # the last round has no tools, so the model must answer
+CANDIDATES = 5
+BROWSE_LIMIT = 250        # products per browse; bigger subtrees show one level with counts
+SIMILAR = 0.3            # pg_trgm similarity threshold for search hits
 
 
 def big_change(old: str | None, new: str | None) -> bool:
@@ -142,17 +157,123 @@ def groups(db: Session) -> dict[str, str]:
     return {cid: p for cid, p in taxonomy.paths(db).items() if cid not in leaves}
 
 
-def product_tree(cat_paths: dict[str, str], products) -> str:
-    by_cat: dict[str | None, list[Product]] = {}
-    for p in products:
-        by_cat.setdefault(p.category_id if p.category_id in cat_paths else None, []).append(p)
-    out = []
-    for cid, path in sorted(cat_paths.items()):
-        out.append(f'{cid}: {path}')
-        out += [f'  #{p.id} {p.name}' for p in by_cat.get(cid, [])]
-    if by_cat.get(None):
-        out += ['(no category)'] + [f'  #{p.id} {p.name}' for p in by_cat[None]]
-    return '\n'.join(out)
+def _fn(name: str, description: str, properties: dict) -> dict:
+    return {'type': 'function', 'name': name, 'description': description, 'strict': True,
+            'parameters': {'type': 'object', 'additionalProperties': False, 'required': list(properties),
+                           'properties': properties}}
+
+
+TOOLS = [_fn('browse', "A category's whole subtree: every subcategory with the products filed there. '' = top level.",
+             {'category_id': {'type': 'string'}}),
+         _fn('search', 'Products, learned receipt texts and categories similar to ONE product query (German).',
+             {'query': {'type': 'string'}})]
+
+
+class Explorer:
+    """The catalog as the matching LLM sees it: one level or one search result at a time."""
+
+    def __init__(self, db: Session):
+        self.db, self.paths = db, taxonomy.paths(db)
+        self.counts = dict(db.execute(select(Product.category_id, func.count()).group_by(Product.category_id)).all())
+
+    def call(self, name: str, args: dict) -> dict:
+        if name == 'browse':
+            return self.browse(args.get('category_id') or '')
+        if name == 'search':
+            return self.search(args.get('query') or '')
+        return {'error': f'unknown tool {name}'}
+
+    def browse(self, category_id: str) -> dict:
+        parent = category_id or None
+        if parent and parent not in self.paths:
+            return {'error': f'unknown category {category_id}'}
+        children: dict[str | None, list[Category]] = {}
+        for c in self.db.scalars(select(Category).where(Category.active.is_(True)).order_by(Category.name)):
+            children.setdefault(c.parent_id, []).append(c)
+        subtree, stack = [], [(c, 0) for c in reversed(children.get(parent, []))]
+        while stack:
+            c, depth = stack.pop()
+            subtree.append((c, depth))
+            stack += [(k, depth + 1) for k in reversed(children.get(c.id, []))]
+        ids = [c.id for c, _ in subtree] + ([parent] if parent else [])
+        if parent is None or sum(self.counts.get(i, 0) for i in ids) > BROWSE_LIMIT:
+            return {'path': self.paths.get(parent, 'top level'), 'note': 'one level shown; browse a subcategory',
+                    'tree': '\n'.join(self._line(c, 0, children) + f' - {self._total(c.id, children)} products'
+                                      for c in children.get(parent, []))}
+        products: dict[str, list[str]] = {}
+        for p in self.db.scalars(select(Product).where(Product.category_id.in_(ids)).order_by(Product.name)):
+            products.setdefault(p.category_id, []).append(f'#{p.id} {p.name}')
+        return {'path': self.paths[parent],
+                'tree': '\n'.join(self._line(c, depth, children)
+                                  + ('' if c.id in children else ': ' + (', '.join(products.get(c.id, [])) or '(empty)'))
+                                  for c, depth in subtree)}
+
+    def _line(self, c: Category, depth: int, children: dict) -> str:
+        return '  ' * depth + f'{c.id}: {c.name}' + (f" ({', '.join(c.synonyms)})" if c.synonyms else '')
+
+    def _total(self, cid: str, children: dict) -> int:
+        return self.counts.get(cid, 0) + sum(self._total(k.id, children) for k in children.get(cid, []))
+
+    def similar_products(self, query: str, limit: int) -> list[Product]:
+        q = normalize(query)
+        by_name = func.greatest(func.word_similarity(q, func.lower(Product.name)),
+                                func.word_similarity(func.lower(Product.name), q))
+        by_alias = select(ProductAlias.product_id, func.max(func.similarity(ProductAlias.raw_norm, q)).label('score')) \
+            .group_by(ProductAlias.product_id).subquery()
+        score = func.greatest(by_name, func.coalesce(by_alias.c.score, 0))
+        return self.db.scalars(select(Product).outerjoin(by_alias, by_alias.c.product_id == Product.id)
+                               .where(score >= SIMILAR).order_by(score.desc(), Product.name).limit(limit)).all()
+
+    def search(self, query: str) -> dict:
+        if len(query.strip()) < 2:
+            return {'error': 'query too short'}
+        like = f'%{query.strip()}%'
+        cats = self.db.scalars(select(Category).where(Category.active.is_(True), or_(
+            Category.name.ilike(like), cast(Category.synonyms, String).ilike(like),
+            func.similarity(func.lower(Category.name), normalize(query)) >= SIMILAR)).limit(10)).all()
+        return {'products': [self.product_line(p) for p in self.similar_products(query, 10)],
+                'categories': [{'id': c.id, 'path': self.paths.get(c.id)} for c in cats]}
+
+    def product_line(self, p: Product) -> str:
+        return f'#{p.id} {p.name} - {self.paths.get(p.category_id, "no category")}'
+
+
+def _explore(db: Session, settings: Settings, text: str, schema: dict, stats: dict) -> dict:
+    """Tool loop: the model browses and searches until it answers with the strict JSON `schema`."""
+    explorer, items = Explorer(db), [{'role': 'user', 'content': text}]
+    usage = {'model': settings.llm_model, 'input_tokens': 0, 'cached_input_tokens': 0, 'output_tokens': 0, 'rounds': 0}
+    stats['usage'], stats['explored'] = usage, []
+    for n in range(MAX_ROUNDS):
+        res = llm.respond(settings, instructions=INSTRUCTIONS, input=items, schema=schema, name='products',
+                          tools=TOOLS if n < MAX_ROUNDS - 1 else [])
+        usage['rounds'] += 1
+        u = res.get('usage') or {}
+        usage['input_tokens'] += u.get('input_tokens', 0)
+        usage['output_tokens'] += u.get('output_tokens', 0)
+        usage['cached_input_tokens'] += (u.get('input_tokens_details') or {}).get('cached_tokens', 0)
+        output = res.get('output') or []
+        calls = [o for o in output if o.get('type') == 'function_call']
+        if not calls:
+            return json.loads(llm.output_text(output))
+        items += output
+        for c in calls:
+            args = json.loads(c.get('arguments') or '{}')
+            stats['explored'].append({'tool': c['name'], **args})
+            items.append({'type': 'function_call_output', 'call_id': c['call_id'],
+                          'output': json.dumps(explorer.call(c['name'], args), ensure_ascii=False)})
+    raise RuntimeError(f'matching gave no answer after {MAX_ROUNDS} rounds')
+
+
+def _prompt(db: Session, receipt: Receipt, todo: list[ReceiptItem]) -> str:
+    explorer = Explorer(db)
+    top = explorer.browse('')['tree']
+    candidates = [f'{i}: ' + ' | '.join(explorer.product_line(p) for p in explorer.similar_products(it.raw_text, CANDIDATES))
+                  for i, it in enumerate(todo)]
+    return ('Top-level categories (browse one to see its whole subtree with products):\n' + top
+            + '\n\nCandidates per line (fuzzy search, may be wrong or empty):\n' + '\n'.join(candidates)
+            + f'\n\nStore: {receipt.store.name if receipt.store else "unknown"}\nLines:\n'
+            + '\n'.join(f'{i}: {it.raw_text}' + (f' [{it.store_section}]' if it.store_section else '')
+                        for i, it in enumerate(todo)))
 
 
 def match_receipt(db: Session, settings: Settings, receipt: Receipt) -> dict:
@@ -173,18 +294,11 @@ def match_receipt(db: Session, settings: Settings, receipt: Receipt) -> dict:
         else:
             todo.append(item)
     if todo:
-        cat_paths, group_paths = taxonomy.leaves(db), groups(db)
-        known = {p.id: p for p in db.scalars(select(Product).order_by(Product.name))}
-        text = ('Product tree:\n' + product_tree(cat_paths, known.values())
-                + '\n\nGroups (parent_id for new_category only):\n'
-                + '\n'.join(f'{cid}: {path}' for cid, path in sorted(group_paths.items()))
-                + f'\n\nStore: {receipt.store.name if receipt.store else "unknown"}\nLines:\n'
-                + '\n'.join(f'{i}: {it.raw_text}' + (f' [{it.store_section}]' if it.store_section else '')
-                            for i, it in enumerate(todo)))
-        res, usage = llm.structured(settings, instructions=INSTRUCTIONS, name='products',
-                                    schema=_schema(sorted(cat_paths), sorted(group_paths)),
-                                    content=[{'type': 'input_text', 'text': text}])
-        stats['usage'] = usage
+        schema = _schema(sorted(taxonomy.leaves(db)), sorted(groups(db)))
+        res = _explore(db, settings, _prompt(db, receipt, todo), schema, stats)
+        known = {p.id: p for p in db.scalars(select(Product).where(
+            Product.id.in_({r['product_id'] for r in res['items'] if r['product_id'] is not None})))}
+        last_id = db.scalar(select(func.max(Product.id))) or 0
         for r in res['items']:
             if not 0 <= r['index'] < len(todo):
                 continue
@@ -195,7 +309,7 @@ def match_receipt(db: Session, settings: Settings, receipt: Receipt) -> dict:
                 category = made.id if made else category
             product = known.get(r['product_id']) or get_or_create_product(db, r['product'], category,
                                                                            r['base_unit'], 'llm')
-            stats['reused' if product.id in known else 'new'].append(product.name)
+            stats['new' if product.id > last_id else 'reused'].append(product.name)
             conf = max(0.0, min(1.0, float(r['confidence'])))
             item.product_id, item.match_source, item.match_confidence = product.id, 'llm', conf
             item.needs_review = conf < settings.match_auto_threshold or bool(made and not made.confirmed)
