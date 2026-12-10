@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useMemo, type ReactNode } from 'react'
 import { api, eur, fmtDate, type PriceMove } from '../../api'
+import { Hint } from '../../components/Hint'
 import { Chart, SERIES } from '../../components/Chart'
 import { Kpi } from '../../components/Kpi'
 import { iso, parseIso, periodOf, range, WEEKDAYS } from '../../period'
@@ -10,10 +11,10 @@ import { iso, parseIso, periodOf, range, WEEKDAYS } from '../../period'
 const WEEKDAY_NAMES = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag']
 const UNIT: Record<string, string> = { kg: 'kg', l: 'l', pcs: 'Stk' }
 
-function Section({ title, sub, children }: { title: string; sub?: string; children: ReactNode }) {
+function Section({ title, sub, hint, children }: { title: string; sub?: string; hint?: string; children: ReactNode }) {
   return (
     <section className="card">
-      <div className="mb-3 flex flex-wrap items-baseline gap-x-2"><h2 className="card-title">{title}</h2>{sub && <span className="card-sub">{sub}</span>}</div>
+      <div className="mb-3 flex flex-wrap items-center gap-x-2"><h2 className="card-title">{title}</h2>{hint && <Hint text={hint} />}{sub && <span className="card-sub">{sub}</span>}</div>
       {children}
     </section>
   )
@@ -27,7 +28,7 @@ function Moves({ rows, kind }: { rows: PriceMove[]; kind: 'up' | 'down' }) {
     <ul className="space-y-2">
       {rows.map(m => (
         <li key={m.product_id} className="flex items-baseline gap-2 text-sm">
-          <Link to="/products/$id" params={{ id: String(m.product_id) }} className="min-w-0 flex-1 truncate link">{m.name}</Link>
+          <Link to="/products/$id" params={{ id: String(m.product_id) }} className="min-w-0 flex-1 break-words link">{m.name}</Link>
           <span className="whitespace-nowrap text-xs text-muted">{eur(m.before)} → {eur(m.after)} /{UNIT[m.unit] ?? m.unit}</span>
           <span className={`w-14 text-right font-medium ${kind === 'up' ? 'text-up' : 'text-down'}`}>{m.percent > 0 ? '+' : '−'}{Math.abs(m.percent).toLocaleString('de-DE', { maximumFractionDigits: 0 })} %</span>
         </li>))}
@@ -46,7 +47,7 @@ export function InsightsView() {
     ['30 Tage', { date_from: iso(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29)), date_to: iso(today) }],
     ['3 Monate', { date_from: iso(new Date(today.getFullYear(), today.getMonth() - 2, 1)), date_to: iso(today) }],
     ['6 Monate', { date_from: iso(new Date(today.getFullYear(), today.getMonth() - 5, 1)), date_to: iso(today) }],
-    ['Dieses Jahr', range(periodOf('year', today))],
+    ['Jahr', range(periodOf('year', today))],
   ] as const
   const best = d ? d.weekdays.reduce((a, b) => (b.total > a.total ? b : a), d.weekdays[0]) : null
   const potential = d ? d.store_compare.reduce((sum, c) => sum + c.saving, 0) : 0
@@ -66,9 +67,9 @@ export function InsightsView() {
           <h2 className="text-xl font-semibold tracking-tight">Einblicke</h2>
           <p className="text-sm text-muted">{fmtDate(from)} – {fmtDate(to)}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
           {quick.map(([l, r]) => (
-            <button key={l} className="btn-light" aria-pressed={from === r.date_from && to === r.date_to}
+            <button key={l} className="btn-light shrink-0 whitespace-nowrap aria-pressed:border-violet-400/50 aria-pressed:bg-violet-500/20" aria-pressed={from === r.date_from && to === r.date_to}
                     onClick={() => navigate({ search: x => ({ ...x, from: r.date_from, to: r.date_to }), replace: true })}>{l}</button>))}
         </div>
       </header>
@@ -82,37 +83,37 @@ export function InsightsView() {
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Section title="Wochentage" sub={best && best.total > 0 ? `am meisten am ${WEEKDAY_NAMES[best.weekday]} (${eur(best.total)})` : undefined}>
+        <Section title="Wochentage" sub={best && best.total > 0 ? `Top: ${WEEKDAY_NAMES[best.weekday]}` : undefined}>
           <Chart height={220} option={option} />
         </Section>
-        <Section title="Regelmäßig gekauft" sub="mind. 3 Einkäufe">
+        <Section title="Regelmäßig gekauft" hint="Produkte, die du im Zeitraum mindestens dreimal gekauft hast, mit ihrem Rhythmus.">
           {d?.regular.length ? (
             <ul className="space-y-1.5">
               {d.regular.map(r => (
                 <li key={r.product_id} className="flex items-baseline gap-2 text-sm">
-                  <Link to="/products/$id" params={{ id: String(r.product_id) }} className="min-w-0 flex-1 truncate link">{r.name}</Link>
+                  <Link to="/products/$id" params={{ id: String(r.product_id) }} className="min-w-0 flex-1 break-words link">{r.name}</Link>
                   <span className="whitespace-nowrap text-xs text-muted">alle {r.every_days.toLocaleString('de-DE', { maximumFractionDigits: 0 })} Tage · {r.purchases}×</span>
                   <span className="w-16 text-right">{eur(r.spent)}</span>
                 </li>))}
             </ul>
-          ) : <Empty>Noch nichts mindestens dreimal gekauft.</Empty>}
+          ) : <Empty>Noch nichts 3× gekauft</Empty>}
         </Section>
       </div>
 
-      <Section title="Preisänderungen" sub="Preis pro Einheit: frühere gegenüber späteren Käufen im Zeitraum, ab 5 %">
+      <Section title="Preisänderungen" hint="Preis pro kg, l oder Stück: frühe gegenüber späten Käufen im Zeitraum. Ab 5 % Änderung.">
         <div className="grid gap-6 md:grid-cols-2">
           <div><h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Teurer geworden</h3><Moves rows={d?.price_changes.up ?? []} kind="up" /></div>
           <div><h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Günstiger geworden</h3><Moves rows={d?.price_changes.down ?? []} kind="down" /></div>
         </div>
       </Section>
 
-      <Section title="Günstigster Markt" sub={potential > 0 ? `Sparpotenzial im Zeitraum: ${eur(potential)}` : 'Produkte, die du in mehreren Märkten gekauft hast'}>
+      <Section title="Günstigster Markt" sub={potential > 0 ? `bis ${eur(potential)} sparbar` : undefined} hint="Produkte, die du in mehreren Märkten gekauft hast – grün ist der günstigste.">
         {d?.store_compare.length ? (
           <ul className="divide-y divide-line">
             {d.store_compare.map(c => (
               <li key={c.product_id} className="py-2 text-sm">
                 <div className="flex items-baseline gap-2">
-                  <Link to="/products/$id" params={{ id: String(c.product_id) }} className="min-w-0 flex-1 truncate link">{c.name}</Link>
+                  <Link to="/products/$id" params={{ id: String(c.product_id) }} className="min-w-0 flex-1 break-words link">{c.name}</Link>
                   <span className="whitespace-nowrap text-xs text-muted">bis zu {eur(c.saving)} sparbar</span>
                 </div>
                 <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs">
@@ -121,15 +122,15 @@ export function InsightsView() {
                 </div>
               </li>))}
           </ul>
-        ) : <Empty>Noch kein Produkt in mehreren Märkten mit Preisunterschied gekauft.</Empty>}
+        ) : <Empty>Noch kein Preisvergleich möglich</Empty>}
       </Section>
 
-      <Section title="Neu im Sortiment" sub={d ? `${d.new_products.count} Produkte zum ersten Mal gekauft` : undefined}>
+      <Section title="Neu im Sortiment" sub={d ? `${d.new_products.count} neu` : undefined}>
         {d?.new_products.top.length ? (
           <ul className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
             {d.new_products.top.map(p => (
               <li key={p.product_id} className="flex items-baseline gap-2 text-sm">
-                <Link to="/products/$id" params={{ id: String(p.product_id) }} className="min-w-0 flex-1 truncate link">{p.name}</Link>
+                <Link to="/products/$id" params={{ id: String(p.product_id) }} className="min-w-0 flex-1 break-words link">{p.name}</Link>
                 <span className="text-xs text-muted">{fmtDate(p.first_bought)}</span><span className="w-16 text-right">{eur(p.spent)}</span>
               </li>))}
           </ul>

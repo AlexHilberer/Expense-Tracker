@@ -23,7 +23,7 @@ export function ReceiptList({ range, title, onClear }: { range: Range; title: st
                   <div><div className="text-[10px] text-muted">{d ? WEEKDAYS[(d.getDay() + 6) % 7] : '?'}</div><div className="text-sm font-semibold">{d?.getDate() ?? '–'}</div></div>
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm">{r.store?.name ?? 'Unbekannter Markt'}</div>
+                  <div className="break-words text-sm">{r.store?.name ?? 'Unbekannter Markt'}</div>
                   <div className="text-xs text-muted">{r.items} Positionen{r.status === 'needs_review' ? ' · zu prüfen' : ''}</div>
                 </div>
                 <div className="text-sm font-medium">{eur(r.total)}</div>

@@ -14,7 +14,7 @@ export function Products() {
   return (
     <div className="space-y-3">
       <div className="flex gap-2 items-center"><h1 className="text-2xl md:text-3xl font-semibold tracking-tight mr-auto">Produkte</h1>
-        <input className="input" placeholder="suchen…" value={q} onChange={e => setQ(e.target.value)} /></div>
+        <input className="input" placeholder="Produkt suchen" aria-label="Produkt suchen" value={q} onChange={e => setQ(e.target.value)} /></div>
       {cats.data && <ProductTree categories={cats.data} products={shown} allNames={(list.data ?? []).map(p => p.name)} searching={!!needle} />}
     </div>
   )

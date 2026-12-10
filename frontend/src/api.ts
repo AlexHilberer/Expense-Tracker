@@ -107,7 +107,7 @@ export const api = {
   upload: (files: File[]) => { const f = new FormData(); files.forEach(x => f.append('files', x, x.name)); return req<Upload>('POST', '/api/uploads', f) },
   reprocess: (id: number) => req<Upload>('POST', `/api/uploads/${id}/reprocess`),
   deleteUpload: (id: number) => req('DELETE', `/api/uploads/${id}`),
-  receipts: (p: { status?: string; q?: string; store_id?: number; limit?: number } & Range = {}) => req<ReceiptSummary[]>('GET', `/api/receipts${qs(p)}`),
+  receipts: (p: { status?: string; q?: string; store_id?: number; added_by?: string; limit?: number } & Range = {}) => req<ReceiptSummary[]>('GET', `/api/receipts${qs(p)}`),
   receipt: (id: number) => req<Receipt>('GET', `/api/receipts/${id}`),
   debug: (id: number) => req<Debug>('GET', `/api/receipts/${id}/debug`),
   correct: (id: number, data: ReceiptJson) => req<Receipt>('PUT', `/api/receipts/${id}`, data),

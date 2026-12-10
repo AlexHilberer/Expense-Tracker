@@ -176,14 +176,16 @@ def document_thumb(doc_id: int, db: Session = Depends(get_db)):
 # ---------------------------------------------------------------- receipts
 @router.get('/receipts')
 def list_receipts(status: str | None = None, store_id: int | None = None, q: str | None = None,
-                  date_from: date | None = None, date_to: date | None = None, limit: int = 100, offset: int = 0,
-                  db: Session = Depends(get_db)):
+                  date_from: date | None = None, date_to: date | None = None, added_by: str | None = None,
+                  limit: int = 100, offset: int = 0, db: Session = Depends(get_db)):
     stmt = select(Receipt).options(selectinload(Receipt.items), selectinload(Receipt.store),
                                    selectinload(Receipt.upload).selectinload(Upload.documents))
     if status:
         stmt = stmt.where(Receipt.status == status)
     if store_id:
         stmt = stmt.where(Receipt.store_id == store_id)
+    if added_by:
+        stmt = stmt.where(Receipt.added_by_sub == added_by)
     if date_from:
         stmt = stmt.where(Receipt.purchase_date >= date_from)
     if date_to:

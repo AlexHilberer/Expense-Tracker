@@ -19,7 +19,7 @@ function Side({ r, label, link }: { r: ReceiptSummary | Receipt; label: string; 
                : <span className="grid h-20 w-14 shrink-0 place-items-center rounded-md bg-white/5 text-faint"><Icon name="receipts" /></span>}
       <div className="min-w-0 text-sm">
         <div className="text-[11px] uppercase tracking-wide text-faint">{label}</div>
-        <div className="truncate font-medium">{r.store?.name ?? 'Beleg'}</div>
+        <div className="break-words font-medium">{r.store?.name ?? 'Beleg'}</div>
         <div className="text-muted">{r.date ? fmtDate(r.date) : 'ohne Datum'}</div>
         <div className="flex items-center gap-2"><b>{eur(r.total)}</b>{'items' in r && typeof r.items === 'number' && <span className="text-xs text-faint">{r.items} Pos.</span>}<Avatar who={r.added_by} /></div>
       </div>

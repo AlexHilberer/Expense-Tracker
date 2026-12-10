@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon, type IconName } from './Icon'
 
 export type MenuItem = { label: string; icon: IconName; onClick: () => void; danger?: boolean; hidden?: boolean }
 
-export function Menu({ items, label = 'Mehr' }: { items: MenuItem[]; label?: string }) {
+export function Menu({ items, label = 'Mehr', trigger }: { items: MenuItem[]; label?: string; trigger?: ReactNode }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -15,7 +15,7 @@ export function Menu({ items, label = 'Mehr' }: { items: MenuItem[]; label?: str
   return (
     <div ref={ref} className="relative">
       <button type="button" aria-label={label} aria-expanded={open} onClick={() => setOpen(o => !o)}
-              className="btn-light !px-2"><Icon name="more" className="size-5" /></button>
+              className={trigger ? 'rounded-full' : 'btn-light !px-2'}>{trigger ?? <Icon name="more" className="size-5" />}</button>
       {open && (
         <div role="menu" className="absolute right-0 z-30 mt-2 w-52 rounded-xl border border-line bg-surface-2 p-1 shadow-xl shadow-black/40">
           {items.filter(i => !i.hidden).map(i => (

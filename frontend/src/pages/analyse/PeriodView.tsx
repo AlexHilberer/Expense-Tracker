@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useMemo } from 'react'
 import { api, eur, fmtAmount, type Category } from '../../api'
 import { ExportMenu } from '../../components/ExportMenu'
+import { Hint } from '../../components/Hint'
 import { Icon } from '../../components/Icon'
 import { Delta, Kpi } from '../../components/Kpi'
 import { PeriodSwitcher } from '../../components/PeriodSwitcher'
@@ -47,8 +48,8 @@ export function PeriodView() {
           onToday={() => set({ d: undefined, sel: undefined })} />
         <div className="flex flex-wrap items-center gap-2">
         <ExportMenu range={cur} />
-        <button className="btn-light" onClick={() => set({ view: 'range', from: cur.date_from, to: cur.date_to, g: period.kind === 'year' ? 'month' : 'day', by: 'category' })}>
-          Diesen Zeitraum frei auswerten <Icon name="arrow" />
+        <button className="btn-light gap-1" aria-label="Zeitraum frei auswerten" onClick={() => set({ view: 'range', from: cur.date_from, to: cur.date_to, g: period.kind === 'year' ? 'month' : 'day', by: 'category' })}>
+          <Icon name="filter" />Frei
         </button>
         </div>
       </header>
@@ -61,14 +62,14 @@ export function PeriodView() {
              hint={<>Ø Bon {eur(o && o.receipts ? o.total / o.receipts : null)}</>} />
         <Kpi label="Ø pro Tag" value={o ? eur(o.total / Math.max(elapsed, 1)) : '–'} hint={`${elapsed} ${elapsed === 1 ? 'Tag' : 'Tage'}`} />
         <Kpi label="Gespart" value={eur(o?.discounts.saved)}
-             hint={<>{o?.discounts.items ?? 0} Artikel reduziert{o && o.to_review > 0 && <> · <Link to="/review" className="link">{o.to_review} zu prüfen</Link></>}</>} />
+             hint={<>{o?.discounts.items ?? 0} reduziert{o && o.to_review > 0 && <> · <Link to="/review" className="link">{o.to_review} prüfen</Link></>}</>} />
       </section>
 
       <section className="grid gap-4 lg:grid-cols-3 [&>*]:min-w-0">
         <div className="card lg:col-span-2">
           <div className="flex items-baseline gap-2">
             <h2 className="card-title">{period.kind === 'year' ? 'Ausgaben pro Monat' : 'Ausgaben pro Tag'}</h2>
-            <span className="card-sub">Balken antippen für die Einkäufe</span>
+            <Hint text="Balken antippen: die Einkäufe dieses Tages erscheinen daneben." />
           </div>
           <SpendChart period={period} selected={sel ?? null} onPick={b => set({ sel: b ?? undefined })} />
         </div>

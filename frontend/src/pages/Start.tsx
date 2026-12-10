@@ -1,9 +1,11 @@
 // Start: capture a receipt, see what needs checking, and a shallow look at this calendar week. Depth lives in Analyse.
-import { useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { useMemo } from 'react'
 import { api, eur } from '../api'
+import { Avatar } from '../components/Avatar'
 import { CaptureBox } from '../components/CaptureBox'
+import { Menu } from '../components/Menu'
 import { ProcessingQueue } from '../components/ProcessingQueue'
 import { Icon } from '../components/Icon'
 import { Delta } from '../components/Kpi'
@@ -11,6 +13,25 @@ import { elapsedDays, label, parseIso, periodOf, range, shift } from '../period'
 import { RankBars } from './analyse/RankBars'
 import { ReceiptList } from './analyse/ReceiptList'
 import { SpendChart } from './analyse/SpendChart'
+
+function StartHeader() {
+  const qc = useQueryClient()
+  const nav = useNavigate()
+  const me = useQuery({ queryKey: ['me'], queryFn: api.me }).data
+  const name = me?.user?.name || me?.user?.email
+  return (
+    <header className="flex items-center gap-3 md:hidden">
+      <div className="min-w-0 flex-1">
+        <div className="text-xs text-muted">{new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+        <h1 className="text-xl font-semibold">{name ? `Hallo ${name.split(' ')[0]}` : 'Ausgaben'}</h1>
+      </div>
+      <Menu label="Konto" trigger={name ? <Avatar who={{ sub: null, name }} className="!size-9 !text-xs" /> : undefined} items={[
+        { label: 'Uploads', icon: 'upload', onClick: () => void nav({ to: '/capture' }) },
+        { label: 'Abmelden', icon: 'logout', hidden: !me?.enabled, onClick: () => void api.logout().then(() => qc.setQueryData(['me'], null)) },
+      ]} />
+    </header>
+  )
+}
 
 export function Start() {
   const week = useMemo(() => periodOf('week', parseIso(undefined)), [])
@@ -26,6 +47,7 @@ export function Start() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-4">
+      <StartHeader />
       <CaptureBox />
       <ProcessingQueue />
 
@@ -34,7 +56,7 @@ export function Start() {
               className="flex items-center gap-3 rounded-2xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 hover:bg-amber-400/15">
           <Icon name="review" className="size-5 text-amber-300" />
           <span><b>{toCheck.length} {toCheck.length === 1 ? 'Beleg' : 'Belege'}</b> zu prüfen</span>
-          <span className="ml-auto text-sm text-amber-200">Jetzt prüfen →</span>
+          <Icon name="right" className="ml-auto size-5 text-amber-200" />
         </Link>
       )}
 

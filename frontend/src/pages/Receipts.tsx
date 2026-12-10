@@ -1,40 +1,70 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
-import { api, eur, fmtDate } from '../api'
+import { api, eur } from '../api'
+import { Avatar } from '../components/Avatar'
+import { Icon } from '../components/Icon'
 import { StatusPill } from '../components/Status'
 
-const SOURCE: Record<string, string> = { pdf: 'PDF', manual: 'manuell', demo: 'Demo' }
+const SOURCE: Record<string, string> = { pdf: 'PDF', manual: 'Manuell', demo: 'Demo' }
+type Filter = '' | 'needs_review' | 'duplicate' | 'mine'
 
 export function Receipts() {
-  const [status, setStatus] = useState('')
+  const [filter, setFilter] = useState<Filter>('')
   const [q, setQ] = useState('')
-  const list = useQuery({ queryKey: ['receipts', status, q], queryFn: () => api.receipts({ status, q, limit: 200 }) })
-  const nav = useNavigate()
+  const me = useQuery({ queryKey: ['me'], queryFn: api.me }).data
+  const sub = me?.user?.sub
+  const params = { status: filter === 'mine' ? '' : filter, added_by: filter === 'mine' ? sub : undefined, q, limit: 200 }
+  const list = useQuery({ queryKey: ['receipts', params], queryFn: () => api.receipts(params) })
+  const chips: [Filter, string][] = [['', 'Alle'], ['needs_review', 'Prüfen'], ['duplicate', 'Duplikate'], ...(sub ? [['mine', 'Von mir'] as [Filter, string]] : [])]
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2 items-center">
-        <h1 className="text-2xl md:text-3xl font-semibold tracking-tight mr-auto">Belege</h1>
-        <input className="input" placeholder="Artikeltext suchen…" value={q} onChange={e => setQ(e.target.value)} />
-        <select className="input" value={status} onChange={e => setStatus(e.target.value)}>
-          <option value="">alle</option><option value="done">fertig</option><option value="needs_review">zu prüfen</option><option value="duplicate">Duplikate</option>
-        </select>
-        <Link to="/receipts/new" className="btn-light">+ Manuell</Link>
+      <div className="flex items-center gap-2">
+        <h1 className="mr-auto text-2xl font-semibold tracking-tight md:text-3xl">Belege</h1>
+        <Link to="/receipts/new" className="btn-light gap-1"><Icon name="plus" />Manuell</Link>
       </div>
-      <div className="card overflow-x-auto">
-        <table className="tbl">
-          <thead><tr><th>Datum</th><th>Markt</th><th className="text-right">Summe</th><th>Positionen</th><th>Status</th></tr></thead>
-          <tbody>{(list.data ?? []).map(r => (
-            <tr key={r.id} className="cursor-pointer hover:bg-white/5" onClick={() => nav({ to: '/receipts/$id', params: { id: String(r.id) } })}>
-              <td className="whitespace-nowrap">{r.date ? fmtDate(r.date) : '?'}</td>
-              <td>{r.store?.name ?? '?'} <div className="text-xs text-faint">{r.store?.address}</div></td>
-              <td className="text-right font-medium">{eur(r.total, r.currency)}</td>
-              <td>{r.items}{r.items_to_review > 0 && <span className="ml-1 badge bg-amber-400/15 text-amber-300">{r.items_to_review} unsicher</span>}</td>
-              <td className="whitespace-nowrap"><StatusPill status={r.status} /> {r.verified && <span className="text-emerald-300" title="von dir bestätigt">✓</span>} {SOURCE[r.source] && <span className="text-xs text-faint">{SOURCE[r.source]}</span>}</td>
-            </tr>))}
-          </tbody>
-        </table>
-        {list.data?.length === 0 && <p className="text-sm text-muted p-4">Noch keine Belege. <Link to="/capture" className="link">Jetzt erfassen</Link>.</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-0 flex-1 basis-48">
+          <Icon name="search" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
+          <input className="input w-full !pl-8 !pr-8" placeholder="Artikel suchen" aria-label="Artikel suchen" value={q} onChange={e => setQ(e.target.value)} />
+          {q && <button className="absolute right-1 top-1/2 grid size-7 -translate-y-1/2 place-items-center text-faint" aria-label="Suche leeren" onClick={() => setQ('')}><Icon name="close" /></button>}
+        </div>
+        <div className="flex gap-1 overflow-x-auto">
+          {chips.map(([k, l]) => (
+            <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}
+                    className={`whitespace-nowrap rounded-full border px-3 py-1.5 text-sm ${filter === k ? 'border-violet-400/50 bg-violet-500/20 text-ink' : 'border-line text-muted'}`}>{l}</button>))}
+        </div>
+      </div>
+      <div className="card !p-2">
+        <ul className="divide-y divide-line">
+          {(list.data ?? []).map(r => (
+            <li key={r.id}>
+              <Link to="/receipts/$id" params={{ id: String(r.id) }} className="flex items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-white/5">
+                <div className="w-12 shrink-0 text-center text-xs leading-tight text-muted">
+                  {r.date ? <><div className="text-base font-semibold text-ink">{r.date.slice(8, 10)}</div>{new Date(r.date).toLocaleDateString('de-DE', { month: 'short' }).replace('.', '')}</> : <Icon name="calendar" className="mx-auto text-rose-300" />}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="break-words font-medium">{r.store?.name ?? 'Unbekannter Markt'}</div>
+                  <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
+                    <span>{r.items} Pos.</span>
+                    {r.items_to_review > 0 && <span className="flex items-center gap-1 text-amber-300"><Icon name="tag" className="size-3" />{r.items_to_review}</span>}
+                    {SOURCE[r.source] && <span>{SOURCE[r.source]}</span>}
+                    {r.verified && <span className="flex items-center gap-0.5 text-emerald-300"><Icon name="check" className="size-3" />bestätigt</span>}
+                  </div>
+                </div>
+                <Avatar who={r.added_by} />
+                <div className="text-right">
+                  <div className="font-medium tabular-nums">{eur(r.total, r.currency)}</div>
+                  {r.status !== 'done' && <StatusPill status={r.status} compact />}
+                </div>
+              </Link>
+            </li>))}
+        </ul>
+        {list.data?.length === 0 && (
+          <p className="flex flex-col items-center gap-2 p-6 text-sm text-muted">
+            <Icon name="receipts" className="size-6" />Keine Belege{filter || q ? ' für diesen Filter' : ''}
+            {!filter && !q && <Link to="/" className="link">Beleg erfassen</Link>}
+          </p>)}
       </div>
     </div>
   )

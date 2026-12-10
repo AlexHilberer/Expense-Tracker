@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import { list, subscribe } from '../queue'
 import { Icon } from './Icon'
+import { Avatar } from './Avatar'
 import { Toaster } from './Toast'
 
 const NAV = [
@@ -46,21 +47,18 @@ export function Layout() {
                 activeProps={{ className: '!text-ink md:bg-gradient-to-r md:from-violet-600/25 md:to-cyan-600/10 md:ring-1 md:ring-violet-400/20' }}>
             <Icon name={n.icon} className="size-5" />
             <span>{n.label}</span>
-            {n.to === '/review' && toReview > 0 && <span className="absolute top-0.5 left-1/2 ml-1 md:static md:ml-auto badge bg-amber-400/25 text-amber-200">{toReview}</span>}
-            {n.to === '/' && queued > 0 && <span className="absolute top-0.5 left-1/2 ml-1 md:static md:ml-auto badge bg-cyan-400/25 text-cyan-200">{queued}</span>}
+            {n.to === '/review' && toReview > 0 && <span className="absolute -top-0.5 left-1/2 ml-2.5 rounded-full bg-amber-400 px-1.5 text-[10px] font-semibold leading-4 text-black md:static md:ml-auto md:bg-amber-400/25 md:px-2 md:text-[11px] md:text-amber-200">{toReview}</span>}
+            {n.to === '/' && queued > 0 && <span className="absolute -top-0.5 left-1/2 ml-2.5 rounded-full bg-cyan-400 px-1.5 text-[10px] font-semibold leading-4 text-black md:static md:ml-auto md:bg-cyan-400/25 md:px-2 md:text-[11px] md:text-cyan-200">{queued}</span>}
           </Link>
         ))}
         {user?.enabled && name && (
-          <div className="hidden md:mt-auto md:block border-t border-line px-2 pt-4 text-sm">
-            <div className="truncate text-ink">{name}</div>
-            <button className="link text-xs" onClick={logout}>Abmelden</button>
+          <div className="hidden items-center gap-2 border-t border-line px-2 pt-4 text-sm md:mt-auto md:flex">
+            <Avatar who={{ sub: null, name }} />
+            <span className="min-w-0 flex-1 truncate text-ink">{name}</span>
+            <button className="text-muted hover:text-ink" aria-label="Abmelden" title="Abmelden" onClick={logout}><Icon name="logout" /></button>
           </div>)}
       </nav>
       <main className="mx-auto max-w-7xl p-3 md:p-8">
-        {user?.enabled && name && (
-          <div className="mb-2 flex items-center justify-end gap-2 text-xs text-muted md:hidden">
-            <span className="truncate">{name}</span><button className="link" onClick={logout}>Abmelden</button>
-          </div>)}
         <Outlet />
       </main>
       <Toaster />

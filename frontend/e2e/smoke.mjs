@@ -31,6 +31,13 @@ async function visit(path, name, { mobile = false, check } = {}) {
   await page.goto(base + path, { waitUntil: 'networkidle' })
   await page.waitForTimeout(600)
   try { if (check) await check(page) } catch (e) { errors.push('check: ' + e.message) }
+  if (mobile) {                                                 // phones: no cut-off text, no sideways scrolling
+    const cut = await page.evaluate(() => [...document.querySelectorAll('.truncate, [class*="line-clamp"]')]
+      .filter(el => el.offsetParent && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1))
+      .map(el => el.textContent.trim().slice(0, 40)))
+    if (cut.length) errors.push('cut-off text: ' + cut.slice(0, 5).join(' | '))
+    if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) errors.push('page scrolls sideways')
+  }
   await page.screenshot({ path: join(out, `${name}.png`), fullPage: !mobile })
   console.log(`${errors.length ? 'FAIL' : 'ok  '} ${name.padEnd(22)} ${path}${errors.length ? '\n     ' + errors.join('\n     ') : ''}`)
   if (errors.length) failures.push(name)
@@ -69,7 +76,7 @@ await visit('/analyse?p=month', 'analyse-month', {
 })
 await visit('/analyse?p=month', 'analyse-export', {
   check: async p => {
-    await p.getByText('Export (CSV)').click()
+    await p.locator('summary', { hasText: 'CSV' }).first().click()
     const [download] = await Promise.all([p.waitForEvent('download'), p.locator('a[href^="/api/export/items"]').click()])
     const stream = await download.createReadStream()
     let text = ''
@@ -96,7 +103,18 @@ await visit('/analyse?view=range&by=store&g=month&from=2026-06-01', 'analyse-sto
   check: async p => { await p.getByText('Ausgaben nach Markt').waitFor(); await p.waitForFunction(() => document.querySelectorAll('tbody tr').length > 2) },
 })
 await visit('/capture', 'uploads-mobile', { mobile: true })
-await visit('/receipts', 'receipts', { check: async p => { if ((await p.locator('tbody tr').count()) < 1) throw new Error('no rows') } })
+await visit('/receipts', 'receipts', {
+  check: async p => {
+    if ((await p.locator('a[href^="/receipts/"]').count()) < 2) throw new Error('no rows')
+    await p.getByRole('button', { name: 'Prüfen', exact: true }).click()
+    await p.waitForTimeout(500)
+    await p.getByPlaceholder('Artikel suchen').fill('zzzz-nothing')
+    await p.getByText(/Keine Belege/).waitFor()
+  },
+})
+await visit('/receipts', 'receipts-mobile', { mobile: true })
+for (const [path, name] of [['/review', 'review-mobile'], ['/analyse', 'analyse-mobile'], ['/analyse?view=insights', 'insights-mobile'],
+                            ['/analyse?view=range', 'range-mobile'], ['/products', 'products-mobile']]) await visit(path, name, { mobile: true })
 await visit('/review', 'review', {
   check: async p => {
     if (review) await p.getByRole('link', { name: /^Starten/ }).waitFor()
@@ -165,26 +183,30 @@ await visit('/review', 'review-date-prompt', {
 await visit('/products', 'products-tree', {
   check: async p => {
     await p.getByRole('button', { name: /Molkereiprodukte/ }).first().click()
-    await p.getByRole('button', { name: 'alle aufklappen' }).click()
+    await p.getByRole('button', { name: 'Alle aufklappen' }).click()
     await p.locator('a[href^="/products/"]').first().waitFor()
-    await p.getByRole('button', { name: 'Bearbeiten' }).first().click()
+    await p.getByRole('button', { name: /: Aktionen$/ }).first().click()
+    await p.getByRole('menuitem', { name: 'Bearbeiten' }).click()
     await p.getByLabel('Kategorie').waitFor()
     await p.getByRole('button', { name: 'Abbrechen' }).click()
     const name = `Smoketest ${Date.now()}`                       // create -> rename -> delete (unused products only)
-    await p.getByRole('button', { name: '+ Neues Produkt' }).click()
+    await p.getByRole('button', { name: 'Neues Produkt' }).click()
     await p.getByLabel('Produktname').fill(name)
     await p.getByLabel('Kategorie').selectOption('food.dairy.yogurt')
     await p.getByRole('button', { name: 'Anlegen' }).click()
     const row = p.locator('li', { hasText: name }).last()
     await row.waitFor()
-    await row.getByRole('button', { name: 'Bearbeiten' }).click()
+    await row.getByRole('button', { name: /: Aktionen$/ }).click()
+    await p.getByRole('menuitem', { name: 'Bearbeiten' }).click()
     await p.getByLabel('Produktname').fill(name + ' neu')
     await p.getByRole('button', { name: 'Speichern' }).click()
     const renamed = p.locator('li', { hasText: name + ' neu' }).last()
     await renamed.waitFor()
-    await renamed.getByRole('button', { name: 'Löschen' }).click()
+    p.once('dialog', d => void d.accept())
+    await renamed.getByRole('button', { name: /: Aktionen$/ }).click()
+    await p.getByRole('menuitem', { name: 'Löschen' }).click()
     await p.waitForFunction(n => !document.body.innerText.includes(n), name + ' neu')
-    await p.getByPlaceholder('suchen…').fill('milch')
+    await p.getByPlaceholder('Produkt suchen').fill('milch')
     if (!(await p.locator('a[href^="/products/"]').count())) throw new Error('search found no product in the tree')
   },
 })

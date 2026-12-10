@@ -515,5 +515,7 @@ def test_uploads_and_manual_receipts_remember_who_added_them(client, fakes):
         data = copy.deepcopy(RECEIPT)
         data['tse'] = {'till_serial': None, 'transaction_number': None, 'signature_counter': None, 'start': None}
         assert client.post('/api/receipts', json=data).json()['added_by']['sub'] == 'u1'
+        assert len(client.get('/api/receipts', params={'added_by': 'u1'}).json()) == 2
+        assert client.get('/api/receipts', params={'added_by': 'someone-else'}).json() == []
     finally:
         client.app.dependency_overrides.clear()

@@ -1,3 +1,4 @@
+import { Hint } from '../components/Hint'
 import { Icon } from '../components/Icon'
 
 export function Login({ failed = false }: { failed?: boolean }) {
@@ -13,8 +14,9 @@ export function Login({ failed = false }: { failed?: boolean }) {
         <h1 className="text-2xl font-semibold">Ausgaben</h1>
         <p className="mt-1 text-sm text-muted">Haushaltsbuch</p>
         {denied && (
-          <p role="alert" className="warn-box mt-6 text-left text-sm">
-            Die Anmeldung hat nicht geklappt. Bitte versuche es erneut. Falls es weiter scheitert, ist dein Konto evtl. nicht freigegeben.
+          <p role="alert" className="warn-box mt-6 flex items-center justify-center gap-2 text-sm">
+            <Icon name="alert" className="text-amber-300" />Anmeldung fehlgeschlagen
+            <Hint text="Bitte erneut versuchen. Klappt es weiter nicht, ist dein Konto evtl. nicht freigegeben." />
           </p>)}
         <a href="/auth/login" className="btn mt-8 flex w-full items-center justify-center py-3 text-base">Mit Authentik anmelden</a>
         <p className="mt-4 text-xs text-faint">Zugriff nur für freigegebene Konten</p>

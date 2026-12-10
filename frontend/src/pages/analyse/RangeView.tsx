@@ -66,7 +66,7 @@ export function RangeView() {
   const quick = [
     ['Diese Woche', range(periodOf('week', today)), 'day'], ['Dieser Monat', range(periodOf('month', today)), 'day'],
     ['Letzte 3 Monate', { date_from: iso(new Date(today.getFullYear(), today.getMonth() - 2, 1)), date_to: iso(today) }, 'week'],
-    ['Dieses Jahr', range(periodOf('year', today)), 'month'],
+    ['Jahr', range(periodOf('year', today)), 'month'],
   ] as const
 
   return (
@@ -76,10 +76,10 @@ export function RangeView() {
           <h2 className="text-xl font-semibold tracking-tight">Freier Zeitraum</h2>
           <p className="text-sm text-muted">{bucketLabel(from, 'day')}{parseIso(from).getFullYear()} – {bucketLabel(to, 'day')}{parseIso(to).getFullYear()} · {eur(total)}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <ExportMenu range={{ date_from: from, date_to: to }} />
+        <ExportMenu range={{ date_from: from, date_to: to }} />
+        <div className="-mx-1 flex max-w-full gap-2 overflow-x-auto px-1 pb-1">
           {quick.map(([l, r, gr]) => (
-            <button key={l} className="btn-light" aria-pressed={from === r.date_from && to === r.date_to}
+            <button key={l} className="btn-light shrink-0 whitespace-nowrap aria-pressed:border-violet-400/50 aria-pressed:bg-violet-500/20" aria-pressed={from === r.date_from && to === r.date_to}
                     onClick={() => set({ from: r.date_from, to: r.date_to, g: gr })}>{l}</button>
           ))}
         </div>

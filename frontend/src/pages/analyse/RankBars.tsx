@@ -14,7 +14,7 @@ export function RankBars({ rows, onPick, empty = 'Keine Ausgaben in diesem Zeitr
           <button disabled={!r.clickable} onClick={() => onPick?.(r)}
                   className="group w-full rounded-lg px-2 py-1.5 text-left enabled:hover:bg-white/5 disabled:cursor-default">
             <div className="flex items-baseline gap-2 text-sm">
-              <span className="truncate">{r.name}</span>
+              <span className="min-w-0 break-words">{r.name}</span>
               {r.hint && <span className="shrink-0 whitespace-nowrap text-xs text-faint">{r.hint}</span>}
               {r.clickable && <span className="text-faint opacity-0 group-hover:opacity-100 transition">›</span>}
               <span className="ml-auto shrink-0 font-medium">{eur(r.total)}</span>
