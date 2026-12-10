@@ -1,6 +1,8 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import type { Category } from '../api'
+import { api, type Category } from '../api'
 import { Icon } from './Icon'
+import { toastError } from './Toast'
 
 // Walk the category tree level by level instead of scrolling through every full path; products live only in leaves.
 export function CategoryPicker({ categories, value, onChange }: { categories: Category[]; value: string; onChange: (id: string) => void }) {
@@ -9,6 +11,8 @@ export function CategoryPicker({ categories, value, onChange }: { categories: Ca
   const [open, setOpen] = useState(false)
   const [at, setAt] = useState<string | null>(selected?.parent_id ?? null)
   const [query, setQuery] = useState('')
+  const [newName, setNewName] = useState<string | null>(null)
+  const qc = useQueryClient()
   const here = at ? byId.get(at) : undefined
   const q = query.trim().toLowerCase()
   const shown = q
@@ -18,6 +22,10 @@ export function CategoryPicker({ categories, value, onChange }: { categories: Ca
     if (!c.is_leaf) { setAt(c.id); setQuery(''); return }
     onChange(c.id); setOpen(false); setQuery('')
   }
+  const create = (parent: string, name: string) => void api.createCategory(parent, name).then(c => {
+    setNewName(null); onChange(c.id); setOpen(false)
+    void qc.invalidateQueries({ queryKey: ['categories'] })
+  }, toastError)
 
   if (!open) return (
     <button type="button" className="input flex w-full min-w-0 items-center gap-2 text-left" aria-label="Kategorie wählen"
@@ -46,6 +54,15 @@ export function CategoryPicker({ categories, value, onChange }: { categories: Ca
           </li>))}
         {!shown.length && <li className="px-2 py-2 text-faint">Nichts gefunden</li>}
       </ul>
+      {here && !q && (newName === null
+        ? <button type="button" className="mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-cyan-300 hover:bg-white/5" onClick={() => setNewName('')}>
+            <Icon name="plus" className="shrink-0" />Neue Kategorie</button>
+        : <div className="mt-1 flex items-center gap-2">
+            <input className="input min-w-0 flex-1" aria-label="Name der neuen Kategorie" placeholder={`Neu in ${here.name}`} value={newName} autoFocus
+                   onChange={e => setNewName(e.target.value)}
+                   onKeyDown={e => { if (e.key === 'Enter' && newName.trim()) { e.preventDefault(); create(here.id, newName.trim()) } if (e.key === 'Escape') setNewName(null) }} />
+            <button type="button" className="btn !px-2.5" aria-label="Kategorie anlegen" disabled={!newName.trim()} onClick={() => create(here.id, newName.trim())}><Icon name="check" /></button>
+          </div>)}
     </div>
   )
 }

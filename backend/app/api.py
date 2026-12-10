@@ -338,6 +338,7 @@ def set_item_product(item_id: int, product_name: str = Body(...), category_id: s
     if category_id and category_id not in taxonomy.leaves(db):
         raise HTTPException(400, f'{category_id} is not a leaf category')
     p = services.assign_product(db, item, product_name, category_id)
+    db.commit()
     return {'product_id': p.id, 'name': p.name, 'category_id': p.category_id}
 
 
@@ -357,8 +358,48 @@ def review(db: Session = Depends(get_db)):
 def categories(db: Session = Depends(get_db)):
     paths = taxonomy.paths(db)
     leaves = taxonomy.leaves(db)
-    return [{'id': c.id, 'name': c.name, 'parent_id': c.parent_id, 'path': paths.get(c.id), 'synonyms': c.synonyms,
-             'is_leaf': c.id in leaves} for c in db.scalars(select(Category).where(Category.active.is_(True)).order_by(Category.id))]
+    return [category_json(c, paths, leaves)
+            for c in db.scalars(select(Category).where(Category.active.is_(True)).order_by(Category.id))]
+
+
+def category_json(c: Category, paths: dict, leaves: dict):
+    return {'id': c.id, 'name': c.name, 'parent_id': c.parent_id, 'path': paths.get(c.id), 'synonyms': c.synonyms,
+            'is_leaf': c.id in leaves, 'source': c.source, 'confirmed': c.confirmed}
+
+
+def _category_change(db: Session, change):
+    """Run a catalog change, keep products in leaves, answer 400 with the reason otherwise."""
+    try:
+        result = change()
+        taxonomy.check_leaves(db)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(400, str(e))
+    db.commit()
+    return result
+
+
+@router.post('/categories')
+def create_category(parent_id: str = Body(...), name: str = Body(...), synonyms: list[str] = Body([]),
+                    db: Session = Depends(get_db), user=Depends(require_user)):
+    """A new subcategory; under a leaf that already holds products this fails until they are moved."""
+    c = _category_change(db, lambda: taxonomy.create_category(db, parent_id, name, synonyms, 'user', user))
+    return category_json(c, taxonomy.paths(db), taxonomy.leaves(db))
+
+
+@router.put('/categories/{category_id}')
+def edit_category(category_id: str, name: str | None = Body(None), confirmed: bool | None = Body(None),
+                  db: Session = Depends(get_db)):
+    c = _get(db, Category, category_id)
+    _category_change(db, lambda: taxonomy.edit_category(db, c, name, confirmed))
+    return category_json(c, taxonomy.paths(db), taxonomy.leaves(db))
+
+
+@router.delete('/categories/{category_id}')
+def delete_category(category_id: str, db: Session = Depends(get_db)):
+    c = _get(db, Category, category_id)
+    _category_change(db, lambda: taxonomy.delete_category(db, c))
+    return {'deleted': category_id}
 
 
 @router.post('/products')
@@ -368,6 +409,7 @@ def create_product(name: str = Body(...), category_id: str = Body(...), db: Sess
     if category_id not in taxonomy.leaves(db):
         raise HTTPException(400, f'{category_id} is not a leaf category')
     p = services.create_product(db, name, category_id)
+    db.commit()
     return {'id': p.id, 'name': p.name, 'category_id': p.category_id}
 
 
@@ -389,6 +431,7 @@ def edit_product(product_id: int, name: str | None = Body(None), category_id: st
     if category_id and category_id not in taxonomy.leaves(db):
         raise HTTPException(400, f'{category_id} is not a leaf category')
     p = services.edit_product(db, product, name, category_id)
+    db.commit()
     return {'id': p.id, 'name': p.name, 'category_id': p.category_id, 'merged': p.id != product_id}
 
 

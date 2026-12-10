@@ -1,4 +1,5 @@
-// Category tree with products as leaves: browse, create, rename, move and delete products. Nodes sum spend below them.
+// Category tree with products as leaves: browse, create, rename, move and delete products and app-made categories.
+// Nodes sum spend below them.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
@@ -12,13 +13,14 @@ import { toast, toastError } from '../../components/Toast'
 // Indentation shrinks on narrow screens so deep names keep their room.
 const indent = (depth: number, extra: number) => `calc(${depth} * clamp(0.5rem, 2.5vw, 1.25rem) + ${extra}rem)`
 
-type Node = { id: string; name: string; isLeaf: boolean; children: Node[]; products: ProductRow[]; spent: number; count: number }
+type Node = { id: string; name: string; isLeaf: boolean; cat?: Category; children: Node[]; products: ProductRow[]; spent: number; count: number }
 type Form = { kind: 'edit'; id: number } | { kind: 'create'; categoryId: string | null }   // null = pick the category in the form
+type CatForm = { kind: 'sub' | 'rename'; id: string }
 const NONE = '_none'
 
 function build(categories: Category[], products: ProductRow[], keepEmpty: boolean): Node[] {
-  const make = (id: string, name: string, isLeaf: boolean): Node => ({ id, name, isLeaf, children: [], products: [], spent: 0, count: 0 })
-  const nodes = new Map<string, Node>(categories.map(c => [c.id, make(c.id, c.name, c.is_leaf)]))
+  const make = (id: string, name: string, isLeaf: boolean, cat?: Category): Node => ({ id, name, isLeaf, cat, children: [], products: [], spent: 0, count: 0 })
+  const nodes = new Map<string, Node>(categories.map(c => [c.id, make(c.id, c.name, c.is_leaf, c)]))
   nodes.set(NONE, make(NONE, 'Ohne Kategorie', false))
   for (const p of products) (nodes.get(p.category_id ?? NONE) ?? nodes.get(NONE)!).products.push(p)
   const roots: Node[] = []
@@ -40,7 +42,11 @@ export function ProductTree({ categories, products, allNames, searching }: { cat
   const roots = useMemo(() => build(categories, products, !searching), [categories, products, searching])
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [form, setForm] = useState<Form | null>(null)
+  const [catForm, setCatForm] = useState<CatForm | null>(null)
   const qc = useQueryClient()
+  const catChange = (p: Promise<unknown>, done: string) => void p.then(() => {
+    toast(done, { kind: 'ok' }); setCatForm(null); void qc.invalidateQueries({ queryKey: ['categories'] })
+  }, toastError)
   const remove = useMutation({
     mutationFn: (id: number) => api.deleteProduct(id),
     onSuccess: () => { toast('Gelöscht', { kind: 'ok' }); void qc.invalidateQueries({ queryKey: ['products'] }) },
@@ -59,19 +65,42 @@ export function ProductTree({ categories, products, allNames, searching }: { cat
                    categories={categories} allNames={allNames} onDone={() => setForm(null)} onSaved={reveal} />
   )
 
+  const categoryActions = (n: Node) => {
+    const own = n.cat!.source !== 'yaml'
+    return [
+      { label: 'Unterkategorie', icon: 'plus' as const, hidden: n.isLeaf && n.products.length > 0, onClick: () => setCatForm({ kind: 'sub', id: n.id }) },
+      { label: 'Übernehmen', icon: 'check' as const, hidden: n.cat!.confirmed, onClick: () => catChange(api.editCategory(n.id, { confirmed: true }), 'Übernommen') },
+      { label: 'Umbenennen', icon: 'edit' as const, hidden: !own, onClick: () => setCatForm({ kind: 'rename', id: n.id }) },
+      { label: 'Löschen', icon: 'trash' as const, danger: true, hidden: !own || n.count > 0 || n.children.length > 0,
+        onClick: () => confirm(`Kategorie „${n.name}“ löschen?`) && catChange(api.deleteCategory(n.id), 'Gelöscht') },
+    ]
+  }
+
   const branch = (n: Node, depth: number) => {
     const isOpen = searching || open.has(n.id)
     return (
       <li key={n.id}>
-        <button className="flex w-full items-center gap-2 rounded-lg py-2 pr-2 text-left hover:bg-white/5" style={{ paddingLeft: indent(depth, 0.25) }}
-                aria-expanded={isOpen} onClick={() => toggle(n.id)}>
-          <Icon name="right" className={`size-4 text-muted transition-transform ${isOpen ? 'rotate-90' : ''}`} />
-          <span className={`min-w-0 flex-1 break-words ${depth === 0 ? 'font-semibold' : ''} ${n.count ? '' : 'text-muted'}`}>{n.name}</span>
-          <span className="flex items-center gap-0.5 text-xs text-faint"><Icon name="tag" className="size-3" />{n.count}</span>
-          {depth === 0 && <span className="hidden h-1.5 w-24 overflow-hidden rounded-full bg-white/5 sm:block">
-            <span className="block h-full rounded-full bg-gradient-to-r from-blue-500 to-cyan-400" style={{ width: `${(n.spent / max) * 100}%` }} /></span>}
-          <span className="w-[4.5rem] text-right tabular-nums">{eur(n.spent)}</span>
-        </button>
+        {catForm?.kind === 'rename' && catForm.id === n.id
+          ? <div style={{ paddingLeft: indent(depth, 0.25) }}><NameForm initial={n.name} label="Umbenennen" onCancel={() => setCatForm(null)}
+                                                                      onSubmit={name => catChange(api.editCategory(n.id, { name }), 'Umbenannt')} /></div>
+          : <div className="flex items-center rounded-lg hover:bg-white/5">
+          <button className="flex min-w-0 flex-1 items-center gap-2 py-2 pr-2 text-left" style={{ paddingLeft: indent(depth, 0.25) }}
+                  aria-expanded={isOpen} onClick={() => toggle(n.id)}>
+            <Icon name="right" className={`size-4 shrink-0 text-muted transition-transform ${isOpen ? 'rotate-90' : ''}`} />
+            <span className={`min-w-0 flex-1 break-words ${depth === 0 ? 'font-semibold' : ''} ${n.count ? '' : 'text-muted'}`}>
+              {n.name}{n.cat && !n.cat.confirmed && <span className="badge ml-1.5 bg-violet-400/15 text-violet-300">Neu</span>}</span>
+            <span className="flex items-center gap-0.5 text-xs text-faint"><Icon name="tag" className="size-3" />{n.count}</span>
+            {depth === 0 && <span className="hidden h-1.5 w-24 overflow-hidden rounded-full bg-white/5 sm:block">
+              <span className="block h-full rounded-full bg-gradient-to-r from-blue-500 to-cyan-400" style={{ width: `${(n.spent / max) * 100}%` }} /></span>}
+            <span className="w-[4.5rem] text-right tabular-nums">{eur(n.spent)}</span>
+          </button>
+          {n.cat && <Menu label={`${n.name}: Kategorie-Aktionen`} items={categoryActions(n)} />}
+        </div>}
+        {catForm?.kind === 'sub' && catForm.id === n.id && (
+          <div style={{ paddingLeft: indent(depth + 1, 1.25) }}>
+            <NameForm label="Neue Unterkategorie" onCancel={() => setCatForm(null)}
+                      onSubmit={name => { setOpen(o => new Set(o).add(n.id)); catChange(api.createCategory(n.id, name), 'Kategorie angelegt') }} />
+          </div>)}
         {isOpen && <ul>
           {n.children.map(c => branch(c, depth + 1))}
           {n.products.map(p => (
@@ -141,6 +170,19 @@ function ProductEditor({ product, categoryId, categories, allNames, onDone, onSa
         ? <p className="flex w-full items-center gap-1 text-xs text-amber-300"><Icon name="alert" className="size-3" />Gibt es schon – wird zusammengeführt</p>
         : <p className="flex w-full items-center gap-1 text-xs text-muted">Zusammenführen<Hint text="Den Namen eines anderen Produkts eingeben: alle Käufe wandern dorthin." /></p>)}
       <datalist id="product-names">{allNames.map(n => <option key={n} value={n} />)}</datalist>
+    </form>
+  )
+}
+
+function NameForm({ initial = '', label, onSubmit, onCancel }: { initial?: string; label: string; onSubmit: (name: string) => void; onCancel: () => void }) {
+  const [name, setName] = useState(initial)
+  return (
+    <form className="my-1 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-white/5 p-2 text-sm"
+          onSubmit={e => { e.preventDefault(); if (name.trim()) onSubmit(name.trim()) }}>
+      <input className="input min-w-0 flex-1" aria-label={label} placeholder={label} value={name} autoFocus
+             onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') onCancel() }} />
+      <button className="btn" disabled={!name.trim()}>Speichern</button>
+      <button type="button" className="btn-light" onClick={onCancel}>Abbrechen</button>
     </form>
   )
 }

@@ -191,6 +191,9 @@ class Category(Base):
     parent_id: Mapped[str | None] = mapped_column(ForeignKey('categories.id'), index=True)
     synonyms: Mapped[list] = mapped_column(JSONB, default=list)
     active: Mapped[bool] = mapped_column(Boolean, default=True)      # False = removed from YAML (history kept)
+    source: Mapped[str] = mapped_column(String(20), default='yaml', server_default='yaml')   # yaml|user|llm|assistant
+    confirmed: Mapped[bool] = mapped_column(Boolean, default=True, server_default='true')  # False = LLM-made, not yet seen
+    created_by_name: Mapped[str | None] = mapped_column(String(200))
 
 
 class Product(Base):

@@ -213,6 +213,15 @@ await visit('/products', 'products-tree', {
     await renamed.getByRole('button', { name: /: Aktionen$/ }).click()
     await p.getByRole('menuitem', { name: 'Löschen' }).click()
     await p.waitForFunction(n => !document.body.innerText.includes(n), name + ' neu')
+    const cat = `Smokekategorie ${Date.now()}`                  // category: create under a parent -> delete
+    await p.getByRole('button', { name: /^Molkereiprodukte & Eier: Kategorie-Aktionen$/ }).click()
+    await p.getByRole('menuitem', { name: 'Unterkategorie' }).click()
+    await p.getByLabel('Neue Unterkategorie').fill(cat)
+    await p.getByRole('button', { name: 'Speichern' }).click()
+    p.once('dialog', d => void d.accept())
+    await p.getByRole('button', { name: `${cat}: Kategorie-Aktionen` }).click()
+    await p.getByRole('menuitem', { name: 'Löschen' }).click()
+    await p.waitForFunction(n => !document.body.innerText.includes(n), cat)
     await p.getByPlaceholder('Produkt suchen').fill('milch')
     if (!(await p.locator('a[href^="/products/"]').count())) throw new Error('search found no product in the tree')
   },

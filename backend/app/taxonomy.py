@@ -1,8 +1,14 @@
-"""taxonomy/categories.yaml -> categories table. Stable ids; removed nodes become inactive; `replaces` merges."""
+"""taxonomy/categories.yaml -> categories table (the base catalog) plus categories created in the app.
+
+YAML nodes: stable ids, removed nodes become inactive, `replaces` merges. App nodes (source user|llm|assistant)
+are never touched by the sync. Products live only in leaves (`check_leaves`).
+"""
+import re
+import unicodedata
 from pathlib import Path
 
 import yaml
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from .models import Category, Product
@@ -34,8 +40,9 @@ def sync(db: Session, path: Path) -> dict:
         if c is None:
             db.add(Category(id=n['id'], name=n['name'], parent_id=n['parent_id'], synonyms=n['synonyms'], active=True))
             created += 1
-        elif (c.name, c.parent_id, c.synonyms, c.active) != (n['name'], n['parent_id'], n['synonyms'], True):
+        elif (c.name, c.parent_id, c.synonyms, c.active, c.source) != (n['name'], n['parent_id'], n['synonyms'], True, 'yaml'):
             c.name, c.parent_id, c.synonyms, c.active = n['name'], n['parent_id'], n['synonyms'], True
+            c.source, c.confirmed = 'yaml', True
             updated += 1
         db.flush()
     merged = 0
@@ -46,7 +53,7 @@ def sync(db: Session, path: Path) -> dict:
     ids = {n['id'] for n in nodes}
     deactivated = 0
     for cid, c in existing.items():
-        if cid not in ids and c.active:
+        if cid not in ids and c.active and c.source == 'yaml':
             c.active = False
             deactivated += 1
     db.commit()
@@ -74,3 +81,90 @@ def leaves(db: Session) -> dict[str, str]:
     all_paths = paths(db)
     parents = {c.parent_id for c in db.scalars(select(Category).where(Category.active.is_(True)))}
     return {cid: p for cid, p in all_paths.items() if cid not in parents}
+
+
+# ---------------------------------------------------------------- categories created in the app
+CATCH_ALL = {'sonstiges', 'sonstige', 'andere', 'anderes', 'diverses', 'divers', 'verschiedenes', 'allgemein', 'rest'}
+MAX_NAME = 80
+
+
+def slug(name: str) -> str:
+    s = name.lower()
+    for a, b in (('ä', 'ae'), ('ö', 'oe'), ('ü', 'ue'), ('ß', 'ss')):
+        s = s.replace(a, b)
+    s = unicodedata.normalize('NFKD', s).encode('ascii', 'ignore').decode()
+    return re.sub(r'[^a-z0-9]+', '_', s).strip('_') or 'kategorie'
+
+
+def clean_name(name: str) -> str:
+    name = ' '.join((name or '').split())
+    if not name:
+        raise ValueError('category name must not be empty')
+    if len(name) > MAX_NAME:
+        raise ValueError(f'category name longer than {MAX_NAME} characters: {name[:20]}...')
+    if name.lower().strip('. ') in CATCH_ALL:
+        raise ValueError(f'"{name}" is a catch-all - name the kind of product instead')
+    return name
+
+
+def active(db: Session, cid: str | None) -> Category:
+    c = db.get(Category, cid) if cid else None
+    if c is None or not c.active:
+        raise ValueError(f'unknown category {cid}')
+    return c
+
+
+def sibling(db: Session, parent_id: str, name: str) -> Category | None:
+    return db.scalar(select(Category).where(Category.parent_id == parent_id, Category.active.is_(True),
+                                            func.lower(Category.name) == name.lower()))
+
+
+def create_category(db: Session, parent_id: str, name: str, synonyms: list[str] | None = None,
+                    source: str = 'user', user: dict | None = None) -> Category:
+    """New node under an active parent; a sibling with the same name is reused instead of duplicated."""
+    parent, name = active(db, parent_id), clean_name(name)
+    if (same := sibling(db, parent.id, name)):
+        return same
+    base = f'{parent.id}.{slug(name)}'
+    cid, n = base, 2
+    while db.get(Category, cid) is not None:
+        cid, n = f'{base}_{n}', n + 1
+    c = Category(id=cid, name=name, parent_id=parent.id, synonyms=[s.strip() for s in synonyms or [] if s.strip()],
+                 active=True, source=source, confirmed=source != 'llm',
+                 created_by_name=(user or {}).get('name') or (user or {}).get('email'))
+    db.add(c)
+    db.flush()
+    return c
+
+
+def edit_category(db: Session, c: Category, name: str | None = None, confirmed: bool | None = None) -> Category:
+    if name is not None:
+        name = clean_name(name)
+        if (same := sibling(db, c.parent_id, name)) and same.id != c.id:
+            raise ValueError(f'"{name}" already exists here')
+        c.name = name
+    if confirmed or name is not None:
+        c.confirmed = True
+    db.flush()
+    return c
+
+
+def delete_category(db: Session, c: Category):
+    """Only app-made nodes without children or products; YAML nodes are removed in the YAML."""
+    if c.source == 'yaml':
+        raise ValueError(f'{c.name} comes from the base catalog - remove it in categories.yaml')
+    if db.scalar(select(func.count()).select_from(Category).where(Category.parent_id == c.id, Category.active.is_(True))):
+        raise ValueError(f'{c.name} still has subcategories')
+    if db.scalar(select(func.count()).select_from(Product).where(Product.category_id == c.id)):
+        raise ValueError(f'{c.name} still has products - move them first')
+    db.delete(c)
+    db.flush()
+
+
+def check_leaves(db: Session):
+    """Products only in leaves: checked on the final state, so 'new child + move the products' is one change."""
+    parents = select(Category.parent_id).where(Category.active.is_(True), Category.parent_id.is_not(None))
+    bad = db.scalars(select(Product).where(Product.category_id.in_(parents)).limit(3)).all()
+    if bad:
+        names = ', '.join(p.name for p in bad)
+        raise ValueError(f'products must sit in a leaf category, these would sit in a parent: {names}')

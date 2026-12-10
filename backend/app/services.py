@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from . import dedup, matching, quantities
 from .config import Settings
 from .extraction import knowledge, pipeline, validate
-from .models import (Document, ExtractionRun, ItemDiscount, Job, OcrCache, Product, ProductAlias, Receipt, ReceiptAdjustment,
+from .models import (Category, Document, ExtractionRun, ItemDiscount, Job, OcrCache, Product, ProductAlias, Receipt, ReceiptAdjustment,
                      ReceiptItem, Store, Upload)
 from .storage import LocalStorage
 
@@ -377,6 +377,7 @@ def assign_product(db: Session, item: ReceiptItem, product_name: str, category_i
     product = matching.get_or_create_product(db, product_name, category_id, None, 'user')
     if category_id:
         product.category_id = category_id
+        confirm_category(db, category_id)
     product.confirmed = True
     chain = (item.receipt.store.chain if item.receipt.store else None) or ''
     matching.set_alias(db, item.raw_text, chain, product, 'user', 1.0)
@@ -390,7 +391,6 @@ def assign_product(db: Session, item: ReceiptItem, product_name: str, category_i
     db.flush()
     for r in touched:
         refresh_status(db, r)
-    db.commit()
     return product
 
 
@@ -408,8 +408,9 @@ def edit_product(db: Session, product: Product, name: str | None, category_id: s
             product.name = name.strip()
     if category_id:
         target.category_id = category_id
+        confirm_category(db, category_id)
     target.confirmed = True
-    db.commit()
+    db.flush()
     return target
 
 
@@ -417,8 +418,15 @@ def create_product(db: Session, name: str, category_id: str) -> Product:
     """User-created product (also a place to file future purchases); an existing name is reused, not duplicated."""
     product = matching.get_or_create_product(db, name, category_id, None, 'user')
     product.category_id, product.confirmed = category_id, True
-    db.commit()
+    confirm_category(db, category_id)
+    db.flush()
     return product
+
+
+def confirm_category(db: Session, category_id: str):
+    """Filing a product into an LLM-made category is the user accepting it."""
+    if (c := db.get(Category, category_id)) is not None:
+        c.confirmed = True
 
 
 def delete_product(db: Session, product: Product):
