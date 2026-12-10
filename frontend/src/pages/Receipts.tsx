@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { api, eur, fmtDate } from '../api'
-import { StatusBadge } from '../components/Status'
+import { StatusPill } from '../components/Status'
 
 const SOURCE: Record<string, string> = { pdf: 'PDF', manual: 'manuell', demo: 'Demo' }
 
@@ -30,7 +30,7 @@ export function Receipts() {
               <td>{r.store?.name ?? '?'} <div className="text-xs text-faint">{r.store?.address}</div></td>
               <td className="text-right font-medium">{eur(r.total, r.currency)}</td>
               <td>{r.items}{r.items_to_review > 0 && <span className="ml-1 badge bg-amber-400/15 text-amber-300">{r.items_to_review} unsicher</span>}</td>
-              <td className="whitespace-nowrap"><StatusBadge status={r.status} /> {r.verified && <span className="text-emerald-300" title="von dir bestätigt">✓</span>} {SOURCE[r.source] && <span className="text-xs text-faint">{SOURCE[r.source]}</span>}</td>
+              <td className="whitespace-nowrap"><StatusPill status={r.status} /> {r.verified && <span className="text-emerald-300" title="von dir bestätigt">✓</span>} {SOURCE[r.source] && <span className="text-xs text-faint">{SOURCE[r.source]}</span>}</td>
             </tr>))}
           </tbody>
         </table>

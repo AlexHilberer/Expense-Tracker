@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { api, eur, fmtDate, type Receipt, type ReceiptJson } from '../api'
 import { DatePrompt } from '../components/DatePrompt'
-import { StatusBadge } from '../components/Status'
+import { StatusPill } from '../components/Status'
 import { Workspace } from './receipt/Workspace'
 
 export type ReceiptSearch = { review?: boolean }
@@ -63,7 +63,7 @@ export function ReceiptDetail() {
     <div className="space-y-4">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h1 className="text-2xl md:text-3xl font-semibold tracking-tight">{r.store?.name ?? 'Unbekannter Markt'}</h1>
-        <StatusBadge status={r.status} />
+        <StatusPill status={r.status} />
         {r.verified && <span className="badge bg-emerald-400/15 text-emerald-300">bestätigt</span>}
         <span className="text-sm text-muted">{r.date ? fmtDate(r.date) : 'ohne Datum'} · <b className="text-ink">{eur(r.total, r.currency)}</b>
           {r.date_source === 'user' && ' · Datum von dir'}{r.date_source === 'fallback' && ' · Upload-Datum'}

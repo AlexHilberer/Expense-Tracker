@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { api, eur, fmtDate } from '../api'
-import { reasonText, StatusBadge } from '../components/Status'
+import { reasonText, StatusPill } from '../components/Status'
 
 export function Review() {
   const q = useQuery({ queryKey: ['review'], queryFn: api.review })
@@ -45,7 +45,7 @@ export function Review() {
         <div className="card">
           <h2 className="card-title mb-2">Uploads mit Problemen</h2>
           <ul className="text-sm space-y-1">{d.uploads.map(u => (
-            <li key={u.id} className="flex flex-wrap items-center gap-2 [&>*]:min-w-0"><StatusBadge status={u.status} /> #{u.id} {u.documents.map(x => x.filename).join(', ')}
+            <li key={u.id} className="flex flex-wrap items-center gap-2 [&>*]:min-w-0"><StatusPill status={u.status} /> #{u.id} {u.documents.map(x => x.filename).join(', ')}
               <span className="text-xs text-rose-300 truncate">{u.error}</span>
               {u.status === 'failed' && <button className="btn-light ml-auto" onClick={() => void api.reprocess(u.id).then(() => q.refetch())}>neu verarbeiten</button>}
               <button className="text-xs text-rose-300" onClick={() => void api.deleteUpload(u.id).then(() => q.refetch())}>verwerfen</button>

@@ -35,7 +35,7 @@ async def lifespan(app: FastAPI):
         thread.join(timeout=5)
 
 
-app = FastAPI(title='Expense Tracker', lifespan=lifespan)
+app = FastAPI(title='Expense Tracker', lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 settings = get_settings()
 if settings.auth_enabled and len(settings.session_secret) < 32:
     raise RuntimeError('SESSION_SECRET (>= 32 chars) is required when OIDC_ISSUER is set')

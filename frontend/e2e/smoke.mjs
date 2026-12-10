@@ -27,6 +27,7 @@ async function visit(path, name, { mobile = false, check } = {}) {
   const errors = []
   page.on('pageerror', e => errors.push(String(e)))
   page.on('console', m => m.type() === 'error' && errors.push(m.text()))
+  page.on('request', r => { if (!r.url().startsWith(base) && !r.url().startsWith('data:') && !r.url().startsWith('blob:')) errors.push('external request: ' + r.url()) })
   await page.goto(base + path, { waitUntil: 'networkidle' })
   await page.waitForTimeout(600)
   try { if (check) await check(page) } catch (e) { errors.push('check: ' + e.message) }

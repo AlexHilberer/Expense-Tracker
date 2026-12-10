@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 @theme {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
   --color-ink: #e6e9f2;
   --color-muted: #8b93a7;
   --color-faint: #5b6378;

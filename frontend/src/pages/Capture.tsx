@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { api, eur } from '../api'
 import { CaptureBox } from '../components/CaptureBox'
-import { StatusBadge } from '../components/Status'
+import { StatusPill } from '../components/Status'
 import { flush, list, remove, subscribe, type Queued } from '../queue'
 
 export function Capture() {
@@ -38,12 +38,12 @@ export function Capture() {
           {(uploads.data ?? []).map(u => (
             <li key={u.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm [&>*]:min-w-0">
               <span className="whitespace-nowrap text-muted">{new Date(u.created_at).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</span>
-              <StatusBadge status={u.status} />
+              <StatusPill status={u.status} />
               {u.error && <span className="text-xs text-rose-300">{u.error.slice(0, 120)}</span>}
               <span className="flex flex-wrap gap-x-3">
                 {u.receipts.map(r => (
                   <Link key={r.id} to="/receipts/$id" params={{ id: String(r.id) }} className="link">
-                    {r.store?.chain ?? r.store?.name ?? '?'} {eur(r.total)} <StatusBadge status={r.status} />
+                    {r.store?.chain ?? r.store?.name ?? '?'} {eur(r.total)} <StatusPill status={r.status} />
                   </Link>))}
               </span>
               <span className="ml-auto flex gap-3 whitespace-nowrap">

@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import { list, subscribe } from '../queue'
 import { Icon } from './Icon'
+import { Toaster } from './Toast'
 
 const NAV = [
   { to: '/', label: 'Start', icon: 'capture' },
@@ -62,6 +63,7 @@ export function Layout() {
           </div>)}
         <Outlet />
       </main>
+      <Toaster />
     </div>
   )
 }
