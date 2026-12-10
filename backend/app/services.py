@@ -221,6 +221,10 @@ def refresh_review(db: Session, r: Receipt, rows: list | None):
     if dup and r.duplicate_resolution != 'bought_twice':
         r.duplicate_of_id, r.duplicate_level = dup.id, level
         reasons.append({'kind': 'duplicate', 'level': level, 'receipt_id': dup.id})
+    elif not dup and r.duplicate_resolution != 'bought_twice' and (cands := dedup.nodate_candidates(db, r)):
+        r.duplicate_of_id, r.duplicate_level = cands[0].id, 'nodate'
+        reasons.append({'kind': 'duplicate', 'level': 'nodate', 'receipt_id': cands[0].id,
+                        'candidates': [c.id for c in cands]})
     elif not dup:
         r.duplicate_of_id = r.duplicate_level = None
     r.review_reasons = reasons
@@ -348,8 +352,14 @@ def confirm_products(db: Session, r: Receipt):
             item.match_source, item.match_confidence, item.needs_review = 'user', 1.0, False
 
 
-def resolve_duplicate(db: Session, r: Receipt, resolution: str):
+def resolve_duplicate(db: Session, r: Receipt, resolution: str, receipt_id: int | None = None):
     if resolution == 'same_purchase':
+        if receipt_id is not None:
+            offered = {x.get('receipt_id') for x in r.review_reasons if x['kind'] == 'duplicate'} | {
+                c for x in r.review_reasons if x['kind'] == 'duplicate' for c in x.get('candidates', [])}
+            if receipt_id not in offered:
+                raise ValueError(f'receipt {receipt_id} is not a duplicate candidate')
+            r.duplicate_of_id = receipt_id
         r.status, r.duplicate_resolution = 'duplicate', 'same_purchase'
         r.review_reasons = [x for x in r.review_reasons if x['kind'] != 'duplicate']
     elif resolution == 'bought_twice':

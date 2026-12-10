@@ -206,6 +206,8 @@ def get_receipt(receipt_id: int, db: Session = Depends(get_db)):
                     'signature_counter': r.tse_signature_counter},
             'printed_savings': _f(r.printed_savings), 'notes': r.notes, 'validation': r.validation,
             'duplicate_of': dup and receipt_summary(dup), 'duplicate_level': r.duplicate_level,
+            'duplicate_candidates': [receipt_summary(c) for c in db.scalars(select(Receipt).where(Receipt.id.in_(
+                [c for x in r.review_reasons if x['kind'] == 'duplicate' for c in x.get('candidates') or [x['receipt_id']]])))],
             'duplicate_resolution': r.duplicate_resolution,
             'items': [item_json(i, cat_paths) for i in r.items],
             'adjustments': [{'id': a.id, 'raw_text': a.raw_text, 'amount': _f(a.amount), 'kind': a.kind,
@@ -267,9 +269,10 @@ def use_second_opinion(receipt_id: int, db: Session = Depends(get_db)):
 
 
 @router.post('/receipts/{receipt_id}/duplicate')
-def duplicate(receipt_id: int, resolution: str = Body(..., embed=True), db: Session = Depends(get_db)):
+def duplicate(receipt_id: int, resolution: str = Body(..., embed=True), candidate: int | None = Body(None, embed=True),
+              db: Session = Depends(get_db)):
     try:
-        services.resolve_duplicate(db, _get(db, Receipt, receipt_id), resolution)
+        services.resolve_duplicate(db, _get(db, Receipt, receipt_id), resolution, candidate)
     except ValueError as e:
         raise HTTPException(400, str(e))
     return get_receipt(receipt_id, db)

@@ -2,6 +2,7 @@
 1 file:  identical file bytes (checked at upload)
 2 tse:   same fiscal transaction (till serial + transaction number) -> same purchase, certain
 3 fuzzy: same store + date + total, time within 2 minutes -> maybe "bought twice" -> ask the user
+4 nodate: no date on the receipt -> same total (and store, or else the same lines) on any day -> ask the user
 """
 from datetime import datetime, timedelta
 
@@ -9,6 +10,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .models import Receipt
+
+NODATE_MIN_OVERLAP = 0.8
 
 
 def find(db: Session, r: Receipt) -> tuple[Receipt | None, str | None]:
@@ -37,3 +40,26 @@ def find(db: Session, r: Receipt) -> tuple[Receipt | None, str | None]:
             if abs(a - b) <= timedelta(minutes=2):
                 return cand, 'fuzzy'
     return None, None
+
+
+def _lines(r: Receipt) -> set[str]:
+    return {' '.join(i.raw_text.lower().split()) for i in r.items if i.raw_text}
+
+
+def _overlap(a: set[str], b: set[str]) -> float:
+    return len(a & b) / max(len(a | b), 1)
+
+
+def nodate_candidates(db: Session, r: Receipt, limit: int = 3) -> list[Receipt]:
+    """Possible earlier copies of a receipt whose date is unknown, best first (any day, any user)."""
+    if r.purchase_date is not None or r.total is None:
+        return []
+    q = select(Receipt).where(Receipt.id != r.id, Receipt.status != 'duplicate', Receipt.total == r.total)
+    if r.store_id:
+        q = q.where(Receipt.store_id == r.store_id)
+    mine = _lines(r)
+    scored = [(_overlap(mine, _lines(c)), c) for c in db.scalars(q)]
+    if not r.store_id:   # without a store the total alone is too weak
+        scored = [(s, c) for s, c in scored if s >= NODATE_MIN_OVERLAP and len(c.items) == len(r.items)]
+    scored.sort(key=lambda sc: (-sc[0], -sc[1].id))
+    return [c for _, c in scored[:limit]]

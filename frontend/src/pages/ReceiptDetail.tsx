@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { api, eur, fmtDate, type Receipt, type ReceiptJson } from '../api'
 import { DatePrompt } from '../components/DatePrompt'
+import { DuplicateCard } from '../components/DuplicateCard'
 import { StatusPill } from '../components/Status'
 import { Workspace } from './receipt/Workspace'
 
@@ -43,18 +44,9 @@ export function ReceiptDetail() {
           <button className="ml-auto link text-xs" onClick={() => void goNext()}>Überspringen →</button>
         </div>
       )}
-      {!r.date && (
-        <div className="warn-box"><DatePrompt receiptId={rid} uploadDate={r.upload_date} onDone={done} /></div>
-      )}
-      {r.duplicate_of && r.duplicate_resolution === null && r.status !== 'duplicate' && (
-        <div className="warn-box text-sm">
-          Sieht aus wie <Link to="/receipts/$id" params={{ id: String(r.duplicate_of.id) }} className="link">#{r.duplicate_of.id}</Link> ({r.duplicate_of.store?.name}, {fmtDate(r.duplicate_of.date)}, {eur(r.duplicate_of.total)}).
-          {r.duplicate_level === 'tse' ? ' Gleiche TSE-Transaktion → sicher derselbe Einkauf.' : ' Wirklich zweimal gekauft?'}
-          <div className="mt-2 flex gap-2">
-            <button className="btn" onClick={() => act.mutate(() => api.duplicate(rid, 'same_purchase'))}>Derselbe Einkauf (diesen ignorieren)</button>
-            <button className="btn-light" onClick={() => act.mutate(() => api.duplicate(rid, 'bought_twice'))}>Zweimal gekauft</button>
-          </div>
-        </div>
+      {!r.date && <DatePrompt receiptId={rid} uploadDate={r.upload_date} onDone={done} />}
+      {(r.duplicate_of || r.duplicate_candidates.length > 0) && r.duplicate_resolution === null && r.status !== 'duplicate' && (
+        <DuplicateCard receipt={r} busy={act.isPending} onResolve={(res, cand) => act.mutate(() => api.duplicate(rid, res, cand))} />
       )}
     </>
   )

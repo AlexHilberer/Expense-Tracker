@@ -1,6 +1,6 @@
 // Typed client for the FastAPI backend (/api).
 export type Store = { id: number; name: string; chain: string | null; address: string | null }
-export type Reason = { kind: 'check' | 'duplicate' | 'products'; check?: string; detail?: string; level?: string; receipt_id?: number; count?: number }
+export type Reason = { kind: 'check' | 'duplicate' | 'products'; check?: string; detail?: string; level?: string; receipt_id?: number; count?: number; candidates?: number[] }
 export type Check = { check: string; status: 'pass' | 'fail' | 'skip'; detail: string; lines?: number[]; rows?: string[] }
 export type Validation = { ok: boolean; checks: Check[]; uncovered_rows?: string[] }
 export type Row = { id: string; text: string; doc?: number; page?: number; segment?: number; polygons: number[][] }
@@ -32,6 +32,7 @@ export type Receipt = Omit<ReceiptSummary, 'items'> & {
   tse: { till_serial: string | null; transaction_number: string | null; signature_counter: string | null }
   printed_savings: number | null; notes: string | null; validation: Validation | null
   duplicate_of: ReceiptSummary | null; duplicate_level: string | null; duplicate_resolution: string | null
+  duplicate_candidates: ReceiptSummary[]
   items: Item[]; adjustments: Adjustment[]; documents: Doc[]; rows: Row[] | null; pages: Page[]
   has_second_opinion: boolean; json: ReceiptJson
 }
@@ -113,7 +114,7 @@ export const api = {
   validateDraft: (id: number, data: ReceiptJson) => req<Validation>('POST', `/api/receipts/${id}/validate`, data),
   confirm: (id: number) => req<Receipt>('POST', `/api/receipts/${id}/confirm`),
   useSecondOpinion: (id: number) => req<Receipt>('POST', `/api/receipts/${id}/use-second-opinion`),
-  duplicate: (id: number, resolution: 'same_purchase' | 'bought_twice') => req<Receipt>('POST', `/api/receipts/${id}/duplicate`, { resolution }),
+  duplicate: (id: number, resolution: 'same_purchase' | 'bought_twice', candidate?: number) => req<Receipt>('POST', `/api/receipts/${id}/duplicate`, { resolution, candidate }),
   setDate: (id: number, date: string | null) => req<Receipt>('POST', `/api/receipts/${id}/date`, { date }),
   setPack: (itemId: number, size: number | null, unit: string | null) => req<Receipt>('PUT', `/api/items/${itemId}/pack`, { size, unit }),
   deleteReceipt: (id: number) => req('DELETE', `/api/receipts/${id}`),
