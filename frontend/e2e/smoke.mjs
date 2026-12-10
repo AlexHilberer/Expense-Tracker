@@ -179,22 +179,35 @@ if (reviewPhoto) await visit(`/receipts/${reviewPhoto.id}?review=true`, 'assista
     const proposals = [{ type: 'create_category', id: 'x', parent_id: 'food', name: 'Testkategorie', synonyms: [], label: 'Neue Kategorie „Testkategorie“ in Lebensmittel mit einem sehr langen Pfadnamen' },
                        { type: 'assign_item', item_id: 1, product_name: 'Test', category_id: 'x', label: 'Nur diese Zeile → neues Produkt „Test“ in Testkategorie' }]
     await p.route('**/api/assistant', r => r.fulfill({ json: { reply: 'Passt so.', proposals, usage: { rounds: 1, tools: [] } } }))
+    let flaggedText = ''
     let applied = false                                         // after apply the receipt comes back with a new product
-    await p.route('**/api/assistant/apply', r => { applied = true; r.fulfill({ json: { applied: [] } }) })
+    let remembered = null
+    await p.route('**/api/assistant/apply', r => { applied = true; remembered = r.request().postDataJSON().remember_item_id; r.fulfill({ json: { applied: [] } }) })
+    await p.route('**/api/items/*/remember', r => r.fulfill({ json: { remembered: 1 } }))
     await p.route(`**/api/receipts/${reviewPhoto.id}`, async r => {
       const j = await (await r.fetch()).json()
       const it = j.items.find(i => i.type === 'product')               // same id and category, new name = a rename
+      Object.assign(it, { match_source: 'alias_check', remember_store: 'Teststore' })   // a flagged big rename
+      flaggedText = it.raw_text
       if (applied) it.product = { ...it.product, name: 'Assistentenprodukt' }
       await r.fulfill({ json: j })
     })
-    await p.locator('li button[data-line]').first().click()
-    await p.getByRole('dialog', { name: 'Zeile bearbeiten' }).getByRole('button', { name: 'Assistent' }).click()
+    await p.reload({ waitUntil: 'networkidle' })                 // load the receipt through the mocks
+    await p.locator('li button[data-line]', { hasText: flaggedText }).first().click()
+    const sheet = p.getByRole('dialog', { name: 'Zeile bearbeiten' })
+    await sheet.getByRole('button', { name: 'Stimmt · bei Teststore merken' }).click()   // flagged line: confirm per store
+    await p.getByText('Gemerkt für Teststore').waitFor()
+    await sheet.getByPlaceholder('Produkt (allgemein)').fill('Ganz anderer Name')
+    await sheet.getByText('Bei Teststore merken', { exact: true }).waitFor()
+    await sheet.getByRole('button', { name: 'Assistent' }).click()
     const chat = p.getByRole('dialog', { name: 'Assistent' })
     await chat.getByLabel('Nachricht an den Assistenten').fill('Das ist Kürbispüree')
     await chat.getByRole('button', { name: 'Senden' }).click()
     await chat.getByText('Testkategorie“ in Lebensmittel').waitFor()
+    await chat.getByText('Bei Teststore merken, nicht mehr fragen').click()
     await chat.getByRole('button', { name: 'Übernehmen' }).click()
     await chat.getByText('Übernommen', { exact: true }).waitFor()
+    if (!remembered) throw new Error('apply did not send remember_item_id')
     await chat.getByRole('button', { name: 'Schließen' }).click()
     const field = p.getByRole('dialog', { name: 'Zeile bearbeiten' }).getByPlaceholder('Produkt (allgemein)')
     await p.waitForFunction(() => document.querySelector('[placeholder="Produkt (allgemein)"]')?.value === 'Assistentenprodukt', null, { timeout: 5000 })

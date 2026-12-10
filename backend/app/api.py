@@ -68,6 +68,7 @@ def item_json(i: ReceiptItem, cat_paths: dict):
             'count': _f(i.count), 'pack_size': _f(i.pack_size), 'pack_unit': i.pack_unit, 'pack_source': i.pack_source,
             'amount': _f(i.amount), 'amount_unit': i.amount_unit, 'unit_price_normalized': _f(i.unit_price_normalized),
             'match_source': i.match_source, 'match_confidence': i.match_confidence,
+            'remember_store': i.receipt.store.name if i.receipt.store and i.receipt.store.chain else None,
             'product': p and {'id': p.id, 'name': p.name, 'category_id': p.category_id,
                               'category_path': cat_paths.get(p.category_id)},
             'discounts': [{'id': d.id, 'raw_text': d.raw_text, 'amount': _f(d.amount), 'percent': d.percent,
@@ -333,13 +334,31 @@ def delete_receipt(receipt_id: int, db: Session = Depends(get_db)):
 
 @router.put('/items/{item_id}/product')
 def set_item_product(item_id: int, product_name: str = Body(...), category_id: str | None = Body(None),
-                     db: Session = Depends(get_db)):
+                     remember: bool = Body(False), db: Session = Depends(get_db)):
+    """`remember`: a big rename is not asked again at this store (other stores keep asking)."""
     item = _get(db, ReceiptItem, item_id)
     if category_id and category_id not in taxonomy.leaves(db):
         raise HTTPException(400, f'{category_id} is not a leaf category')
     p = services.assign_product(db, item, product_name, category_id)
+    if remember:
+        _remember(db, item)
     db.commit()
     return {'product_id': p.id, 'name': p.name, 'category_id': p.category_id}
+
+
+@router.post('/items/{item_id}/remember')
+def remember_item(item_id: int, db: Session = Depends(get_db)):
+    _remember(db, _get(db, ReceiptItem, item_id))
+    db.commit()
+    return {'remembered': item_id}
+
+
+def _remember(db: Session, item: ReceiptItem):
+    try:
+        services.remember_line(db, item)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(400, str(e))
 
 
 # ---------------------------------------------------------------- review inbox

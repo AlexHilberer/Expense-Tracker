@@ -5,13 +5,13 @@ import { Icon, type IconName } from './Icon'
 import { toast, toastError } from './Toast'
 
 // Catalog chat: full screen on phones, side panel from md. Proposals are only applied on "Übernehmen".
-type Open = { context: AssistantContext; title: string }
-type Turn = { role: 'user' | 'assistant'; content: string; proposals?: Proposal[]; state?: 'open' | 'applied' | 'dropped' }
+type Open = { context: AssistantContext; title: string; store?: string | null }   // store: line's chain, for 'merken'
+type Turn = { role: 'user' | 'assistant'; content: string; proposals?: Proposal[]; state?: 'open' | 'applied' | 'dropped'; remember?: boolean }
 
 let current: Open | null = null
 const listeners = new Set<() => void>()
 const emit = () => listeners.forEach(l => l())
-export function openAssistant(context: AssistantContext, title: string) { current = { context, title }; emit() }
+export function openAssistant(context: AssistantContext, title: string, store?: string | null) { current = { context, title, store }; emit() }
 const close = () => { current = null; emit() }
 
 const LOOK: Record<Proposal['type'], IconName> = { create_category: 'plus', assign_item: 'tag', edit_product: 'edit', rename_category: 'edit' }
@@ -60,7 +60,9 @@ function Chat({ open }: { open: Open }) {
     } finally { setBusy(false) }
   }
 
-  const apply = (i: number) => void api.assistantApply(turns[i].proposals!).then(() => {
+  const canRemember = (t: Turn) => !!open.store && !!open.context.item_id
+    && !!t.proposals?.some(p => p.type === 'assign_item' || (p.type === 'edit_product' && p.name))
+  const apply = (i: number) => void api.assistantApply(turns[i].proposals!, turns[i].remember ? open.context.item_id : undefined).then(() => {
     setTurns(t => t.map((x, k) => k === i ? { ...x, state: 'applied' } : x))
     toast('Übernommen', { kind: 'ok' })
     void qc.invalidateQueries()
@@ -101,6 +103,12 @@ function Chat({ open }: { open: Open }) {
                         <span className="min-w-0 flex-1 break-words">{p.label}</span>
                       </li>))}
                   </ul>
+                  {t.state === 'open' && canRemember(t) && (
+                    <label className="mt-2 flex items-center gap-2 text-sm text-muted">
+                      <input type="checkbox" className="size-4 accent-violet-500" checked={!!t.remember}
+                             onChange={e => setTurns(ts => ts.map((x, k) => k === i ? { ...x, remember: e.target.checked } : x))} />
+                      Bei {open.store} merken, nicht mehr fragen
+                    </label>)}
                   {t.state === 'open' && (
                     <div className="mt-2 flex gap-2">
                       <button className="btn min-h-9 flex-1 gap-1" onClick={() => apply(i)}><Icon name="check" />Übernehmen</button>

@@ -355,9 +355,16 @@ def ask(messages: list[dict] = Body(...), context: dict = Body({}), db: Session 
 
 
 @router.post('/apply')
-def apply_route(actions: list[dict] = Body(..., embed=True), db: Session = Depends(get_db), user=Depends(require_user)):
+def apply_route(actions: list[dict] = Body(..., embed=True), remember_item_id: int | None = Body(None),
+                db: Session = Depends(get_db), user=Depends(require_user)):
+    """`remember_item_id`: afterwards, don't ask again about this line's text at its store."""
     try:
         done = apply(db, actions, user)
+        if remember_item_id is not None:
+            item = _item(db, remember_item_id)
+            if item is None:
+                raise ValueError(f'receipt line {remember_item_id} not found')
+            services.remember_line(db, item)
     except (ValueError, KeyError) as e:
         db.rollback()
         raise HTTPException(400, f'nicht übernommen: {e}')

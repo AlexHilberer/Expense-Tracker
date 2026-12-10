@@ -10,7 +10,7 @@ export type Discount = { id?: number; raw_text: string; amount: number; percent:
 export type Item = {
   id: number; position: number; type: string; raw_text: string; quantity: number | null; unit: string | null
   unit_price: number | null; line_total: number | null; paid_total: number | null; vat_code: string | null
-  store_section: string | null; source_rows: string[]; needs_review: boolean; match_source: string | null
+  store_section: string | null; source_rows: string[]; needs_review: boolean; match_source: string | null; remember_store: string | null
   match_confidence: number | null; discounts: Discount[]
   count: number | null; pack_size: number | null; pack_unit: string | null; pack_source: string | null
   amount: number | null; amount_unit: string | null; unit_price_normalized: number | null
@@ -122,14 +122,17 @@ export const api = {
   setPack: (itemId: number, size: number | null, unit: string | null) => req<Receipt>('PUT', `/api/items/${itemId}/pack`, { size, unit }),
   deleteReceipt: (id: number) => req('DELETE', `/api/receipts/${id}`),
   manual: (data: ReceiptJson) => req<Receipt>('POST', '/api/receipts', data),
-  setProduct: (itemId: number, product_name: string, category_id: string | null) => req('PUT', `/api/items/${itemId}/product`, { product_name, category_id }),
+  setProduct: (itemId: number, product_name: string, category_id: string | null, remember = false) =>
+    req('PUT', `/api/items/${itemId}/product`, { product_name, category_id, remember }),
+  rememberItem: (itemId: number) => req('POST', `/api/items/${itemId}/remember`),
   review: () => req<Review>('GET', '/api/review'),
   categories: () => req<Category[]>('GET', '/api/categories'),
   products: (q?: string, limit?: number) => req<ProductRow[]>('GET', `/api/products${qs({ q, limit })}`),
   product: (id: number) => req<ProductDetail>('GET', `/api/products/${id}`),
   assistant: (messages: { role: string; content: string }[], context: AssistantContext) =>
     req<AssistantReply>('POST', '/api/assistant', { messages, context }),
-  assistantApply: (actions: Proposal[]) => req<{ applied: string[] }>('POST', '/api/assistant/apply', { actions }),
+  assistantApply: (actions: Proposal[], remember_item_id?: number) =>
+    req<{ applied: string[] }>('POST', '/api/assistant/apply', { actions, remember_item_id }),
   createCategory: (parent_id: string, name: string) => req<Category>('POST', '/api/categories', { parent_id, name }),
   editCategory: (id: string, body: { name?: string; confirmed?: boolean }) => req<Category>('PUT', `/api/categories/${encodeURIComponent(id)}`, body),
   deleteCategory: (id: string) => req<{ deleted: string }>('DELETE', `/api/categories/${encodeURIComponent(id)}`),

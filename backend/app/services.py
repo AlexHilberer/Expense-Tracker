@@ -396,6 +396,21 @@ def assign_product(db: Session, item: ReceiptItem, product_name: str, category_i
     return product
 
 
+def remember_line(db: Session, item: ReceiptItem):
+    """'This is right, don't ask again' for one store: a chain alias without the review flag; other stores keep it."""
+    store = item.receipt.store
+    if not store or not store.chain:
+        raise ValueError('remembering needs a known store chain')
+    db.flush()
+    product = db.get(Product, item.product_id) if item.product_id else None   # the relationship may lag a reassignment
+    if product is None:
+        raise ValueError(f'line {item.id} has no product to remember')
+    matching.set_alias(db, item.raw_text, store.chain, product, 'user', 1.0).always_review = False
+    item.match_source, item.match_confidence, item.needs_review = 'user', 1.0, False
+    db.flush()
+    refresh_status(db, item.receipt)
+
+
 def edit_product(db: Session, product: Product, name: str | None, category_id: str | None) -> Product:
     """Rename / move a product; renaming to another product's name merges both (items and aliases move over).
     A big rename keeps its learned receipt texts under review on every later match."""
