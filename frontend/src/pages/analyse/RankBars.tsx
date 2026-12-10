@@ -5,7 +5,7 @@ import { Delta } from '../../components/Kpi'
 export type Rank = { id: string; name: string; total: number; before?: number; hint?: string; clickable?: boolean }
 
 export function RankBars({ rows, onPick, empty = 'Keine Ausgaben in diesem Zeitraum.' }: { rows: Rank[]; onPick?: (r: Rank) => void; empty?: string }) {
-  const max = Math.max(...rows.map(r => Math.abs(r.total)), 1)
+  const max = Math.max(...rows.map(r => r.total), 1)
   if (!rows.length) return <p className="py-10 text-center text-sm text-muted">{empty}</p>
   return (
     <ul className="space-y-1">
@@ -22,7 +22,7 @@ export function RankBars({ rows, onPick, empty = 'Keine Ausgaben in diesem Zeitr
             </div>
             <div className="mt-1 h-1.5 rounded-full bg-white/5">
               <div className="h-full rounded-full bg-gradient-to-r from-[#338ced] to-cyan-400 transition-all duration-500"
-                   style={{ width: `${Math.max(2, (Math.abs(r.total) / max) * 100)}%` }} />
+                   style={{ width: `${r.total > 0 ? Math.max(2, (r.total / max) * 100) : 0}%` }} />
             </div>
           </button>
         </li>
