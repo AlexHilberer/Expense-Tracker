@@ -24,11 +24,13 @@ price history per product.
   editing. Lines without a confident match, missing dates and possible duplicates are flagged.
 - **Duplicates:** detected from fiscal (TSE) data, store, date and total, or identical lines, across all users.
 - **Products and categories:** each line is matched to a generic product in a category tree. The LLM explores
-  the catalog with tools (fuzzy search, browse a subtree) instead of receiving all of it, so the prompt stays
-  small as the catalog grows. Confirmed matches become aliases, so recurring items are filed without an LLM call. Pack sizes and weights give a price per
+  the catalog step by step with tools (outline a group, open a leaf's products, fuzzy search) instead of
+  receiving all of it, so the prompt stays small as the catalog grows ([how it works](docs/matching.md)).
+  Confirmed matches become aliases, so recurring items are filed without an LLM call. Pack sizes and weights give a price per
   kg, litre or piece.
-- **Catalog assistant:** a chat that reads the catalog and proposes changes (new category, move or rename a
-  product, reassign a line). Nothing is written until the proposals are applied.
+- **Catalog assistant:** a chat that explores the catalog with the same tools, shows what it looked at, and
+  proposes changes (new category, move or rename a product, reassign a line). Nothing is written until the
+  proposals are applied.
 - **Markets:** branches of a chain are grouped into one market, assigned automatically from store profiles.
 - **Analysis:** week, month and year views with comparison periods, free date ranges by category or market, basket
   facts, weekday rhythm, cheapest market per product, and price history of a product or a whole category, before
@@ -90,6 +92,8 @@ flowchart LR
 - **Store knowledge is data.** Chain names, identifiers and layout notes live in `store_profiles/*.yaml`;
   verified receipts of the same chain are added to the prompt as examples. The extraction code has no
   chain-specific rules.
+- **Catalog exploration.** Product matching and the assistant walk the catalog with `outline`, `products` and
+  `search` tools (PostgreSQL `pg_trgm`); see [docs/matching.md](docs/matching.md) for the flow and an example.
 - **Traceable decisions.** Every pipeline step (routing, prompts, checks, second opinion, market, matching) is
   stored per run and shown in the debug view of a receipt.
 - **Catalog.** `taxonomy/categories.yaml` is the base category tree, synced on start; categories can also be

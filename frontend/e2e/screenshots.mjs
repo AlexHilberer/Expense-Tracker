@@ -50,7 +50,7 @@ await shot('/products', 'assistant', {
     await p.route('**/api/assistant', r => r.fulfill({ json: {
       reply: 'Skyr passt am besten unter Joghurt & Quark. Ich schlage vor, das Produkt dorthin zu verschieben.',
       proposals: [{ type: 'edit_product', product_id: 1, category_id: 'food.dairy.yogurt', label: 'Produkt „Skyr“ → Molkereiprodukte & Eier › Joghurt & Quark' }],
-      usage: { rounds: 1, tools: [] },
+      usage: { rounds: 3, tools: [], steps: ['Suche „Skyr“', 'Gliederung: Molkereiprodukte & Eier', 'Produkte: Molkereiprodukte & Eier › Joghurt & Quark'] },
     } }))
     await p.getByRole('button', { name: 'Assistent öffnen' }).click()
     const chat = p.getByRole('dialog', { name: 'Assistent' })
