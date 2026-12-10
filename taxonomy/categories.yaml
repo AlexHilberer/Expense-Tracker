@@ -53,6 +53,7 @@
     - {id: food.frozen.vegetables, name: TK-Gemüse & Kräuter}
     - {id: food.frozen.ice_cream, name: Speiseeis}
     - {id: food.frozen.meals, name: Fertiggerichte & Fisch (TK)}
+    - {id: food.frozen.tk_kartoffelprodukte, name: TK-Kartoffelprodukte, synonyms: [Pommes, Kroketten, Herzoginkartoffeln, Kartoffelecken]}
 - id: cooking
   name: Kochen & Backen
   children:
