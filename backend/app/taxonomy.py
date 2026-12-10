@@ -78,9 +78,10 @@ def paths(db: Session) -> dict[str, str]:
 
 def leaves(db: Session) -> dict[str, str]:
     """Only leaf categories take products, so every product sits at least two levels deep."""
-    all_paths = paths(db)
-    parents = {c.parent_id for c in db.scalars(select(Category).where(Category.active.is_(True)))}
-    return {cid: p for cid, p in all_paths.items() if cid not in parents}
+    active = db.scalars(select(Category).where(Category.active.is_(True))).all()
+    parents = {c.parent_id for c in active}
+    nested = {c.id for c in active if c.parent_id is not None}
+    return {cid: p for cid, p in paths(db).items() if cid in nested and cid not in parents}
 
 
 # ---------------------------------------------------------------- categories created in the app
@@ -173,7 +174,9 @@ def delete_category(db: Session, c: Category):
 def check_leaves(db: Session):
     """Products only in leaves: checked on the final state, so 'new child + move the products' is one change."""
     parents = select(Category.parent_id).where(Category.active.is_(True), Category.parent_id.is_not(None))
-    bad = db.scalars(select(Product).where(Product.category_id.in_(parents)).limit(3)).all()
+    top = select(Category.id).where(Category.parent_id.is_(None))
+    bad = db.scalars(select(Product).where(Product.category_id.in_(parents) | Product.category_id.in_(top))
+                     .limit(3)).all()
     if bad:
         names = ', '.join(p.name for p in bad)
-        raise ValueError(f'products must sit in a leaf category, these would sit in a parent: {names}')
+        raise ValueError(f'products must sit in a leaf below a top-level category, these would not: {names}')

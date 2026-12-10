@@ -41,6 +41,14 @@ def test_products_stay_in_leaves(db, client):
     assert db.get(Category, 'food.dairy.yogurt.skyr') is None                # rolled back
 
 
+def test_a_top_level_category_never_takes_products(db, client):
+    db.add(Category(id='pets', name='Haustiere', parent_id=None, source='user'))   # top level without children
+    db.commit()
+    assert 'pets' not in taxonomy.leaves(db)
+    r = client.post('/api/products', json={'name': 'Katzenfutter', 'category_id': 'pets'})
+    assert r.status_code == 400 and 'leaf' in r.text
+
+
 def test_delete_only_empty_app_categories(db, client):
     c = client.post('/api/categories', json={'parent_id': 'food.dairy', 'name': 'Pürees'}).json()
     p = client.post('/api/products', json={'name': 'Kürbispüree', 'category_id': c['id']}).json()
