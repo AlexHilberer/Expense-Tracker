@@ -4,7 +4,7 @@ import { Icon } from './Icon'
 /** Change against the comparison value; for spending, up is the unwelcome direction. */
 export function Delta({ now, before }: { now: number; before: number }) {
   if (!before) return <span className="text-xs text-faint" title="im Vergleichszeitraum nichts ausgegeben">neu</span>
-  const pct = ((now - before) / before) * 100
+  const pct = ((now - before) / Math.abs(before)) * 100   // a negative base (deposit refunds) must not flip the sign
   const up = pct >= 0
   return (
     <span className={`inline-flex items-center gap-0.5 whitespace-nowrap text-xs font-medium ${Math.abs(pct) < 0.5 ? 'text-muted' : up ? 'text-up' : 'text-down'}`}>
