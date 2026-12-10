@@ -179,7 +179,13 @@ if (reviewPhoto) await visit(`/receipts/${reviewPhoto.id}?review=true`, 'assista
     const proposals = [{ type: 'create_category', id: 'x', parent_id: 'food', name: 'Testkategorie', synonyms: [], label: 'Neue Kategorie „Testkategorie“ in Lebensmittel mit einem sehr langen Pfadnamen' },
                        { type: 'assign_item', item_id: 1, product_name: 'Test', category_id: 'x', label: 'Zeile → „Test“ in Testkategorie' }]
     await p.route('**/api/assistant', r => r.fulfill({ json: { reply: 'Passt so.', proposals, usage: { rounds: 1, tools: [] } } }))
-    await p.route('**/api/assistant/apply', r => r.fulfill({ json: { applied: [] } }))
+    let applied = false                                         // after apply the receipt comes back with a new product
+    await p.route('**/api/assistant/apply', r => { applied = true; r.fulfill({ json: { applied: [] } }) })
+    await p.route(`**/api/receipts/${reviewPhoto.id}`, async r => {
+      const j = await (await r.fetch()).json()
+      if (applied) j.items.find(i => i.type === 'product').product = { id: 999999, name: 'Assistentenprodukt', category_id: 'food.dairy.milk', category_path: 'Milch' }
+      await r.fulfill({ json: j })
+    })
     await p.locator('li button[data-line]').first().click()
     await p.getByRole('dialog', { name: 'Zeile bearbeiten' }).getByRole('button', { name: 'Assistent' }).click()
     const chat = p.getByRole('dialog', { name: 'Assistent' })
@@ -188,6 +194,10 @@ if (reviewPhoto) await visit(`/receipts/${reviewPhoto.id}?review=true`, 'assista
     await chat.getByText('Testkategorie“ in Lebensmittel').waitFor()
     await chat.getByRole('button', { name: 'Übernehmen' }).click()
     await chat.getByText('Übernommen', { exact: true }).waitFor()
+    await chat.getByRole('button', { name: 'Schließen' }).click()
+    const field = p.getByRole('dialog', { name: 'Zeile bearbeiten' }).getByPlaceholder('Produkt (allgemein)')
+    await p.waitForFunction(() => document.querySelector('[placeholder="Produkt (allgemein)"]')?.value === 'Assistentenprodukt', null, { timeout: 5000 })
+      .catch(async () => { throw new Error(`line not refreshed after apply: ${await field.inputValue()}`) })
   },
 })
 const noDate = receipts.find(r => !r.date)
