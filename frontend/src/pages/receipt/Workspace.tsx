@@ -84,6 +84,7 @@ export function Workspace({ receipt, initial, onSave, onSaved, saveLabel = 'Spei
   }
 
   const hasImage = !!receipt?.documents.length
+  const hasBoxes = !!receipt?.rows?.some(r => r.polygons.length)   // text-layer PDFs have no boxes to mark
   const primary = dirty ? saveLabel : confirmLabel
   const balanced = diff !== null && Math.abs(diff) < 0.005
   return (
@@ -96,17 +97,17 @@ export function Workspace({ receipt, initial, onSave, onSaved, saveLabel = 'Spei
       {hasImage && (
         <div className={`card !p-3 lg:sticky lg:top-4 lg:block lg:self-start ${tab === 'photo' ? '' : 'hidden'}`}>
           <div className="mb-2 flex flex-wrap items-center gap-2">
-            <div className="seg !p-0.5 text-xs">{LAYERS.map(([k, l]) => <button key={k} className="!px-2 !py-0.5 !text-xs" aria-pressed={layer === k} onClick={() => setLayer(k)}>{l}</button>)}</div>
+            {hasBoxes && <div className="seg !p-0.5 text-xs">{LAYERS.map(([k, l]) => <button key={k} className="!px-2 !py-0.5 !text-xs" aria-pressed={layer === k} onClick={() => setLayer(k)}>{l}</button>)}</div>}
             <div className="ml-auto flex items-center gap-1">
               <button className="btn-light !px-2" aria-label="Verkleinern" disabled={zoom <= 1} onClick={() => setZoom(z => Math.max(1, z - 0.5))}><Icon name="minus" /></button>
               <span className="w-10 text-center text-xs text-muted">{zoom * 100} %</span>
               <button className="btn-light !px-2" aria-label="Vergrößern" disabled={zoom >= 3} onClick={() => setZoom(z => Math.min(3, z + 0.5))}><Icon name="plus" /></button>
             </div>
           </div>
-          <div className="mb-2 flex flex-wrap gap-3 text-[11px] text-muted">
+          {hasBoxes && <div className="mb-2 flex flex-wrap gap-3 text-[11px] text-muted">
             {(['error', 'warn', 'uncovered', 'ok'] as RowMark[]).filter(m => counts[m]).map(m => (
               <span key={m} className="flex items-center gap-1"><span className="size-2.5 rounded-sm border" style={{ borderColor: MARK_COLOR[m], background: MARK_COLOR[m] + '40' }} />{MARK_LABEL[m]} {counts[m]}</span>))}
-          </div>
+          </div>}
           <div className="max-h-[calc(100vh-12rem)] overflow-auto rounded-lg">
             <ReceiptImage docs={receipt!.documents} rows={receipt!.rows} pages={receipt!.pages} highlight={highlight} marks={marks} layer={layer} zoom={zoom} onRowClick={onRowClick} />
           </div>

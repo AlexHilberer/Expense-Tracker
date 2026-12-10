@@ -5,7 +5,7 @@ export type Check = { check: string; status: 'pass' | 'fail' | 'skip'; detail: s
 export type Validation = { ok: boolean; checks: Check[]; uncovered_rows?: string[] }
 export type Row = { id: string; text: string; doc?: number; page?: number; segment?: number; polygons: number[][] }
 export type Page = { document_index: number; page: number; width: number; height: number; unit: string; angle?: number }
-export type Doc = { id: number; position: number; filename: string; mime: string; size: number; url: string }
+export type Doc = { id: number; position: number; filename: string; mime: string; size: number; url: string; page_urls: string[] }
 export type Discount = { id?: number; raw_text: string; amount: number; percent: number | null; kind: string; already_included: boolean; source_rows: string[] }
 export type Item = {
   id: number; position: number; type: string; raw_text: string; quantity: number | null; unit: string | null

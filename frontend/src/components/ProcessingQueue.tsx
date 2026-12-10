@@ -35,7 +35,7 @@ function LocalRow({ q }: { q: Queued }) {
 }
 
 function ServerRow({ u }: { u: Upload }) {
-  const doc = u.documents.find(d => d.mime.startsWith('image/'))
+  const doc = u.documents[0]
   return (
     <li className="flex items-center gap-3 py-2">
       <Thumb src={doc ? `/api/documents/${doc.id}/thumb` : null} />

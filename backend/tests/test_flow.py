@@ -519,3 +519,16 @@ def test_uploads_and_manual_receipts_remember_who_added_them(client, fakes):
         assert client.get('/api/receipts', params={'added_by': 'someone-else'}).json() == []
     finally:
         client.app.dependency_overrides.clear()
+
+
+def test_pdf_pages_are_rendered_as_images_with_a_thumbnail(client, fakes):
+    buf = io.BytesIO()
+    Image.new('RGB', (300, 600), 'white').save(buf, 'PDF')
+    up = client.post('/api/uploads', files=[('files', ('bon.pdf', buf.getvalue(), 'application/pdf'))]).json()
+    doc = up['documents'][0]
+    assert doc['page_urls'] == [f"/api/documents/{doc['id']}/page/1"]
+    page = client.get(doc['page_urls'][0])
+    assert page.status_code == 200 and page.headers['content-type'] == 'image/png'
+    assert client.get(f"/api/documents/{doc['id']}/page/2").status_code == 404
+    assert client.get(f"/api/documents/{doc['id']}/thumb").headers['content-type'] == 'image/jpeg'
+    assert 'inline' in client.get(doc['url']).headers['content-disposition']

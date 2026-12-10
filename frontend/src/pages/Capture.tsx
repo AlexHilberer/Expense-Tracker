@@ -14,7 +14,7 @@ import { flush, list, remove, subscribe, type Queued } from '../queue'
 const day = (iso: string) => new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 
 function UploadRow({ u, refetch }: { u: Upload; refetch: () => void }) {
-  const doc = u.documents.find(d => d.mime.startsWith('image/'))
+  const doc = u.documents[0]
   const act = (p: Promise<unknown>, done: string) => void p.then(() => { toast(done, { kind: 'ok' }); refetch() }, toastError)
   return (
     <li className="flex items-center gap-3 py-2.5">

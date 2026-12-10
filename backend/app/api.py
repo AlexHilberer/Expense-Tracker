@@ -1,4 +1,5 @@
-"""REST API under /api. Single user, no auth (home network only, SYSTEM_SKETCH.md 3)."""
+"""REST API under /api; every route needs a login once OIDC is configured (auth.require_user)."""
+import subprocess
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -10,7 +11,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from .auth import require_user
 from . import services, taxonomy
-from .extraction import images, validate
+from .extraction import images, pdf, validate
 from .config import get_settings
 from .db import get_db
 from .models import Category, Document, ExtractionRun, Job, Product, Receipt, ReceiptItem, Store, Upload
@@ -55,8 +56,7 @@ def receipt_summary(r: Receipt):
             'currency': r.currency, 'items': len(r.items), 'review_reasons': r.review_reasons or [],
             'items_to_review': sum(1 for i in r.items if i.needs_review), 'created_at': r.created_at.isoformat(),
             'added_by': added_by_json(r), 'matching': bool(r.upload and r.upload.stage == 'matching'),
-            'thumb': next((f'/api/documents/{d.id}/thumb' for d in (r.upload.documents if r.upload else [])
-                           if d.mime.startswith('image/')), None)}
+            'thumb': next((f'/api/documents/{d.id}/thumb' for d in (r.upload.documents if r.upload else [])), None)}
 
 
 def item_json(i: ReceiptItem, cat_paths: dict):
@@ -79,8 +79,17 @@ def documents_json(db: Session, upload_id: int | None):
     if not upload_id:
         return []
     return [{'id': d.id, 'position': d.position, 'filename': d.filename, 'mime': d.mime, 'size': d.size,
-             'url': f'/api/documents/{d.id}/file'}
+             'url': f'/api/documents/{d.id}/file',
+             'page_urls': [f'/api/documents/{d.id}/page/{n}' for n in range(1, len(pdf_pages(d)) + 1)]
+                          if d.mime == 'application/pdf' else []}
             for d in db.scalars(select(Document).where(Document.upload_id == upload_id).order_by(Document.position))]
+
+
+def pdf_pages(d: Document) -> list:
+    try:
+        return pdf.render_pages(storage().path(d.path), storage().root / 'pages', str(d.id))
+    except (OSError, subprocess.CalledProcessError):   # unreadable PDF: the original stays downloadable
+        return []
 
 
 # ---------------------------------------------------------------- uploads & documents
@@ -156,18 +165,28 @@ def delete_upload(upload_id: int, db: Session = Depends(get_db)):
 @router.get('/documents/{doc_id}/file')
 def document_file(doc_id: int, db: Session = Depends(get_db)):
     d = _get(db, Document, doc_id)
-    return FileResponse(storage().path(d.path), media_type=d.mime, filename=d.filename, headers=IMMUTABLE)
+    return FileResponse(storage().path(d.path), media_type=d.mime, filename=d.filename, headers=IMMUTABLE,
+                        content_disposition_type='inline')
+
+
+@router.get('/documents/{doc_id}/page/{number}')
+def document_page(doc_id: int, number: int, db: Session = Depends(get_db)):
+    pages = pdf_pages(_get(db, Document, doc_id))
+    if not 1 <= number <= len(pages):
+        raise HTTPException(404, f'no page {number}')
+    return FileResponse(pages[number - 1], media_type='image/png', headers=IMMUTABLE)
 
 
 @router.get('/documents/{doc_id}/thumb')
 def document_thumb(doc_id: int, db: Session = Depends(get_db)):
     d = _get(db, Document, doc_id)
-    if not d.mime.startswith('image/'):
-        raise HTTPException(404, 'no thumbnail for this file type')
+    source = storage().path(d.path) if d.mime.startswith('image/') else next(iter(pdf_pages(d)), None)
+    if source is None:
+        raise HTTPException(404, 'no thumbnail for this file')
     cached = storage().root / 'thumbs' / f'{d.id}.jpg'
     if not cached.exists():
         cached.parent.mkdir(parents=True, exist_ok=True)
-        im = images.upright(images.open_image(storage().path(d.path)))
+        im = images.upright(images.open_image(source))
         im.thumbnail((THUMB_WIDTH, THUMB_WIDTH * 3))
         im.convert('RGB').save(cached, 'JPEG', quality=75)
     return FileResponse(cached, media_type='image/jpeg', headers=IMMUTABLE)

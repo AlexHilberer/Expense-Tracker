@@ -37,8 +37,10 @@ function DocImage({ doc, index, rows, page, highlight, marks, layer, onRowClick 
     const first = ref.current?.querySelector('[data-hl="1"]')
     first?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' })
   }, [highlight])
-  if (doc.mime === 'application/pdf')
-    return <object data={doc.url} type="application/pdf" className="w-full h-[80vh] rounded-lg border border-line" aria-label={doc.filename} />
+  if (doc.mime === 'application/pdf')   // rendered server-side: phones cannot embed PDFs
+    return doc.page_urls.length
+      ? <div className="space-y-2">{doc.page_urls.map((u, i) => <img key={u} src={u} alt={`${doc.filename} Seite ${i + 1}`} className="block w-full rounded-lg bg-white" />)}</div>
+      : <a href={doc.url} target="_blank" rel="noreferrer" className="link text-sm">PDF öffnen</a>
   const scale = size && page ? size.w / page.width : 0
   const mine = rows.filter(r => (r.doc ?? 0) === index)
   return (
