@@ -6,6 +6,7 @@ import { api, eur, type Upload, storeName } from '../api'
 import { list, subscribe, type Queued } from '../queue'
 import { Avatar } from './Avatar'
 import { Icon } from './Icon'
+import { Thumb } from './Thumb'
 import { toast } from './Toast'
 import { stageText, UploadSteps } from './UploadSteps'
 
@@ -13,11 +14,6 @@ function useLocalQueue() {
   const [items, setItems] = useState<Queued[]>([])
   useEffect(() => { const up = () => void list().then(setItems); up(); return subscribe(up) }, [])
   return items
-}
-
-function Thumb({ src }: { src: string | null }) {
-  return src ? <img src={src} alt="" className="h-12 w-9 shrink-0 rounded-md object-cover object-top" />
-             : <span className="grid h-12 w-9 shrink-0 place-items-center rounded-md bg-white/5 text-faint"><Icon name="file" /></span>
 }
 
 function LocalRow({ q }: { q: Queued }) {

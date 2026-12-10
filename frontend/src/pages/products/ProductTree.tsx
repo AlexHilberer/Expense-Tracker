@@ -3,12 +3,13 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
-import { api, eur, fmtDate, type Category, type ProductRow } from '../../api'
+import { api, eur, fmtDate, toggleIn, type Category, type ProductRow } from '../../api'
 import { Hint } from '../../components/Hint'
 import { Icon } from '../../components/Icon'
 import { openAssistant } from '../../components/Assistant'
 import { CategoryPicker } from '../../components/CategoryPicker'
 import { Menu } from '../../components/Menu'
+import { NameForm } from '../../components/NameForm'
 import { toast, toastError } from '../../components/Toast'
 
 // Indentation shrinks on narrow screens so deep names keep their room.
@@ -53,7 +54,7 @@ export function ProductTree({ categories, products, allNames, searching }: { cat
     onSuccess: () => { toast('Gelöscht', { kind: 'ok' }); void qc.invalidateQueries({ queryKey: ['products'] }) },
     onError: toastError,
   })
-  const toggle = (id: string) => setOpen(o => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  const toggle = (id: string) => setOpen(o => toggleIn(o, id))
   const reveal = (categoryId: string) => setOpen(o => {
     const n = new Set(o)
     for (let c = categories.find(x => x.id === categoryId); c; c = categories.find(x => x.id === c!.parent_id)) n.add(c.id)
@@ -172,19 +173,6 @@ function ProductEditor({ product, categoryId, categories, allNames, onDone, onSa
         ? <p className="flex w-full items-center gap-1 text-xs text-amber-300"><Icon name="alert" className="size-3" />Gibt es schon – wird zusammengeführt</p>
         : <p className="flex w-full items-center gap-1 text-xs text-muted">Zusammenführen<Hint text="Den Namen eines anderen Produkts eingeben: alle Käufe wandern dorthin." /></p>)}
       <datalist id="product-names">{allNames.map(n => <option key={n} value={n} />)}</datalist>
-    </form>
-  )
-}
-
-export function NameForm({ initial = '', label, onSubmit, onCancel }: { initial?: string; label: string; onSubmit: (name: string) => void; onCancel: () => void }) {
-  const [name, setName] = useState(initial)
-  return (
-    <form className="my-1 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-white/5 p-2 text-sm"
-          onSubmit={e => { e.preventDefault(); if (name.trim()) onSubmit(name.trim()) }}>
-      <input className="input min-w-0 flex-1" aria-label={label} placeholder={label} value={name} autoFocus
-             onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') onCancel() }} />
-      <button className="btn" disabled={!name.trim()}>Speichern</button>
-      <button type="button" className="btn-light" onClick={onCancel}>Abbrechen</button>
     </form>
   )
 }

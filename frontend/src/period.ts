@@ -71,5 +71,21 @@ export const PREV_LABEL: Record<PeriodKind, string> = { week: 'Vorwoche', month:
 
 /** Start of the previous month to today: the default of the free range and insights views. */
 export function defaultRange(today: Date) {
-  return { date_from: iso(new Date(today.getFullYear(), today.getMonth() - 1, 1)), date_to: iso(today) }
+  return monthsBack(today, 1)
+}
+
+/** Today as YYYY-MM-DD in local time. */
+export const todayIso = () => iso(new Date())
+
+/** From the 1st of the month `months` back (0 = this month) to today. */
+export function monthsBack(today: Date, months: number) {
+  return { date_from: iso(new Date(today.getFullYear(), today.getMonth() - months, 1)), date_to: iso(today) }
+}
+
+/** Axis label of a time bucket: KW for weeks, "Nov 26" for months, "3.11." for days. */
+export function bucketLabel(bucket: string, granularity?: 'day' | 'week' | 'month') {
+  const d = parseIso(bucket)
+  if (granularity === 'week') return `KW ${isoWeek(d).week}`
+  if (granularity === 'month') return `${monthName(d.getMonth()).slice(0, 3)} ${String(d.getFullYear()).slice(2)}`
+  return `${d.getDate()}.${d.getMonth() + 1}.`
 }

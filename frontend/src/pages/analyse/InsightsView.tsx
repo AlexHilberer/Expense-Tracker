@@ -2,15 +2,15 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useMemo, type ReactNode } from 'react'
-import { api, eur, fmtDate } from '../../api'
+import { api, eur, fmtDate, UNIT_LABEL } from '../../api'
 import { Hint } from '../../components/Hint'
 import { Chart, SERIES } from '../../components/Chart'
 import { Kpi } from '../../components/Kpi'
 import { ProductSelect } from './ProductSelect'
-import { defaultRange, iso, isoWeek, monthName, parseIso, periodOf, range, WEEKDAYS } from '../../period'
+import { QuickRanges, type QuickRange } from '../../components/QuickRanges'
+import { bucketLabel, defaultRange, iso, monthsBack, parseIso, periodOf, range, WEEKDAYS } from '../../period'
 
 const WEEKDAY_NAMES = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag']
-const UNIT: Record<string, string> = { kg: 'kg', l: 'l', pcs: 'Stk' }
 
 function Section({ title, sub, hint, children }: { title: string; sub?: string; hint?: string; children: ReactNode }) {
   return (
@@ -33,11 +33,11 @@ function PriceHistory({ from, to }: { from: string; to: string }) {
   const q = useQuery({ queryKey: ['prices', s.pcat, s.pids, from, to, granularity], enabled: selected,
                        queryFn: () => api.prices({ category_id: s.pcat, product_ids: products, granularity, date_from: from, date_to: to }) })
   const d = selected ? q.data : undefined
-  const unit = d?.unit ? UNIT[d.unit] ?? d.unit : ''
+  const unit = d?.unit ? UNIT_LABEL[d.unit] ?? d.unit : ''
   const option = useMemo(() => ({
     tooltip: { trigger: 'axis' as const, valueFormatter: (v: unknown) => `${eur(Number(v))} /${unit}` },
     legend: { top: 0 }, grid: { left: 8, right: 16, top: 36, bottom: 4, containLabel: true },
-    xAxis: { type: 'category' as const, data: (d?.series ?? []).map(p => granularity === 'week' ? `KW ${isoWeek(parseIso(p.bucket)).week}` : `${monthName(parseIso(p.bucket).getMonth()).slice(0, 3)} ${p.bucket.slice(2, 4)}`) },
+    xAxis: { type: 'category' as const, data: (d?.series ?? []).map(p => bucketLabel(p.bucket, granularity)) },
     yAxis: { type: 'value' as const, scale: true, axisLabel: { formatter: (v: number) => eur(v) } },
     series: [
       { name: 'Normalpreis', type: 'line' as const, data: (d?.series ?? []).map(p => p.normal), symbolSize: 8, lineStyle: { width: 2, color: SERIES[0] }, itemStyle: { color: SERIES[0] } },
@@ -77,12 +77,12 @@ export function InsightsView() {
   const from = s.from ?? defaultRange(today).date_from, to = s.to ?? iso(today)
   const q = useQuery({ queryKey: ['insights', from, to], queryFn: () => api.insights({ date_from: from, date_to: to }) })
   const d = q.data
-  const quick = [
-    ['Seit Vormonat', defaultRange(today)], ['30 Tage', { date_from: iso(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29)), date_to: iso(today) }],
-    ['3 Monate', { date_from: iso(new Date(today.getFullYear(), today.getMonth() - 2, 1)), date_to: iso(today) }],
-    ['6 Monate', { date_from: iso(new Date(today.getFullYear(), today.getMonth() - 5, 1)), date_to: iso(today) }],
-    ['Jahr', range(periodOf('year', today))],
-  ] as const
+  const quick: QuickRange[] = [
+    { label: 'Seit Vormonat', range: defaultRange(today) },
+    { label: '30 Tage', range: { date_from: iso(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29)), date_to: iso(today) } },
+    { label: '3 Monate', range: monthsBack(today, 2) }, { label: '6 Monate', range: monthsBack(today, 5) },
+    { label: 'Jahr', range: range(periodOf('year', today)) },
+  ]
   const best = d ? d.weekdays.reduce((a, b) => (b.total > a.total ? b : a), d.weekdays[0]) : null
   const potential = d ? d.store_compare.reduce((sum, c) => sum + c.saving, 0) : 0
   const option = useMemo(() => ({
@@ -101,11 +101,7 @@ export function InsightsView() {
           <h2 className="text-xl font-semibold tracking-tight">Einblicke</h2>
           <p className="text-sm text-muted">{fmtDate(from)} – {fmtDate(to)}</p>
         </div>
-        <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-          {quick.map(([l, r]) => (
-            <button key={l} className="btn-light shrink-0 whitespace-nowrap aria-pressed:border-violet-400/50 aria-pressed:bg-violet-500/20" aria-pressed={from === r.date_from && to === r.date_to}
-                    onClick={() => navigate({ search: x => ({ ...x, from: r.date_from, to: r.date_to }), replace: true })}>{l}</button>))}
-        </div>
+        <QuickRanges ranges={quick} from={from} to={to} onPick={r => navigate({ search: x => ({ ...x, from: r.range.date_from, to: r.range.date_to }), replace: true })} />
       </header>
 
       <section className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-4">
@@ -146,7 +142,7 @@ export function InsightsView() {
                 </div>
                 <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs">
                   {c.stores.map(st => (
-                    <span key={st.store} className={`whitespace-nowrap ${st.store === c.cheapest ? 'font-medium text-down' : 'text-muted'}`}>{st.store} {eur(st.avg)}/{UNIT[c.unit] ?? c.unit}</span>))}
+                    <span key={st.store} className={`whitespace-nowrap ${st.store === c.cheapest ? 'font-medium text-down' : 'text-muted'}`}>{st.store} {eur(st.avg)}/{UNIT_LABEL[c.unit] ?? c.unit}</span>))}
                 </div>
               </li>))}
           </ul>

@@ -2,6 +2,15 @@
 export type Store = { id: number; name: string; chain: string | null; address: string | null; market: string | null; market_id: number | null }
 export type Market = { id: number; name: string; receipts: number; total: number; stores: { id: number; name: string; address: string | null }[] }
 /** The market (chain) a receipt counts under; the printed name only when it has none. */
+/** Copy of the set with `id` added or removed. */
+export function toggleIn<T>(set: Set<T>, id: T) {
+  const n = new Set(set)
+  if (n.has(id)) n.delete(id); else n.add(id)
+  return n
+}
+/** Direct children of a category (null = top level), sorted by name. */
+export const childrenOf = (categories: Category[], parent: string | null) =>
+  categories.filter(c => c.parent_id === parent).sort((a, b) => a.name.localeCompare(b.name, 'de'))
 export const storeName = (s: Store | null | undefined, fallback = 'Unbekannter Markt') => s ? s.market ?? s.name : fallback
 export type Reason = { kind: 'check' | 'duplicate' | 'products'; check?: string; detail?: string; level?: string; receipt_id?: number; count?: number; candidates?: number[] }
 export type Check = { check: string; status: 'pass' | 'fail' | 'skip'; detail: string; lines?: number[]; rows?: string[] }
@@ -159,7 +168,7 @@ export const api = {
 export const eur = (v: number | null | undefined, cur = 'EUR') =>
   v === null || v === undefined ? '–' : v.toLocaleString('de-DE', { style: 'currency', currency: cur || 'EUR' })
 
-const UNIT_LABEL: Record<string, string> = { kg: 'kg', l: 'l', pcs: 'Stk' }
+export const UNIT_LABEL: Record<string, string> = { kg: 'kg', l: 'l', pcs: 'Stk' }
 /** 0.25 kg -> '250 g', 1.5 l -> '1,5 l', 6 pcs -> '6 Stk' */
 export function fmtAmount(v: number | null | undefined, unit: string | null | undefined) {
   if (v === null || v === undefined || !unit) return ''
@@ -170,4 +179,6 @@ export function fmtAmount(v: number | null | undefined, unit: string | null | un
 export const perUnit = (unit: string | null | undefined) => `€/${UNIT_LABEL[unit ?? 'pcs'] ?? unit}`
 export const eur0 = (v: number | null | undefined) =>
   v === null || v === undefined ? '–' : v.toLocaleString('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
+/** Upload timestamp as '03.11., 18:42'. */
+export const fmtDateTime = (s: string) => new Date(s).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 export const fmtDate = (s: string | null | undefined) => s ? new Date(s + 'T00:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '–'

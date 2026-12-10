@@ -1,12 +1,13 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useMemo } from 'react'
+import { todayIso } from '../period'
 import { api } from '../api'
 import { emptyLine } from './receipt/problems'
 import { Workspace } from './receipt/Workspace'
 
 export function ManualEntry() {
   const nav = useNavigate()
-  const data = useMemo(() => ({ store_chain: '', store_address: null, date: new Date().toISOString().slice(0, 10), time: null, currency: 'EUR',
+  const data = useMemo(() => ({ store_chain: '', store_address: null, date: todayIso(), time: null, currency: 'EUR',
     total: null, payment_methods: [], card_last4: null, vat: [], tse: { till_serial: null, transaction_number: null, signature_counter: null, start: null },
     printed_savings_summary: null, notes: '', lines: [emptyLine()], receipt_adjustments: [] }), [])
   return (

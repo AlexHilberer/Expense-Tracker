@@ -1,5 +1,5 @@
 // Bottom sheet to edit one receipt line on small screens: every field, discounts, product and pack size.
-import { useEffect } from 'react'
+import { useModal } from '../../components/useModal'
 import type { Item, Receipt, ReceiptJson } from '../../api'
 import { Icon } from '../../components/Icon'
 import { ProductPicker } from '../../components/ProductPicker'
@@ -7,6 +7,7 @@ import { QtyCell } from '../../components/QtyCell'
 import { NumCell, TextCell } from './cells'
 import { DISCOUNT_KINDS, LINE_TYPES } from './labels'
 import type { Issue } from './problems'
+import { patchDiscount } from './edit'
 
 type Line = ReceiptJson['lines'][number]
 const field = 'flex flex-col gap-1 text-[11px] uppercase tracking-wide text-muted'
@@ -15,14 +16,8 @@ export function LineSheet({ line, item, issues, changed, onChange, onDelete, onC
   line: Line; item?: Item; issues: Issue[]; changed: boolean; onChange: (patch: Record<string, unknown>) => void
   onDelete: () => void; onClose: () => void; onShowPhoto?: () => void; onSaved?: (r: Receipt) => void
 }) {
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    document.addEventListener('keydown', esc)
-    document.body.style.overflow = 'hidden'
-    return () => { document.removeEventListener('keydown', esc); document.body.style.overflow = '' }
-  }, [onClose])
-  const setDisc = (k: number, patch: Record<string, unknown>) =>
-    onChange({ discounts: line.discounts.map((x: any, m: number) => (m === k ? { ...x, ...patch } : x)) })
+  useModal(onClose)
+  const setDisc = (k: number, patch: Record<string, unknown>) => onChange(patchDiscount(line, k, patch))
   return (
     <div className="fixed inset-0 z-40 flex items-end bg-black/60 md:items-center md:justify-center" onClick={onClose}>
       <div role="dialog" aria-label="Zeile bearbeiten" onClick={e => e.stopPropagation()}

@@ -6,6 +6,7 @@ import { QtyCell } from '../../components/QtyCell'
 import { NumCell, TextCell } from './cells'
 import { ADJUSTMENT_KINDS as ADJ_KINDS, DISCOUNT_KINDS as KINDS, LINE_TYPES as TYPES } from './labels'
 import type { Issue } from './problems'
+import { patchAdjustment, patchDiscount, patchLine } from './edit'
 
 type Props = {
   draft: ReceiptJson; setDraft: (f: (d: ReceiptJson) => ReceiptJson) => void; items: (Item | undefined)[]
@@ -20,10 +21,9 @@ export function LineTable({ draft, setDraft, items, issues, selected, onSelect, 
     const tr = body.current?.querySelector<HTMLElement>(`[data-line="${selected}"]`)
     if (tr && !tr.contains(document.activeElement)) tr.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [selected])
-  const setLine = (i: number, patch: Record<string, unknown>) => setDraft(d => ({ ...d, lines: d.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) }))
-  const setDisc = (i: number, k: number, patch: Record<string, unknown>) =>
-    setLine(i, { discounts: draft.lines[i].discounts.map((x: any, m: number) => (m === k ? { ...x, ...patch } : x)) })
-  const setAdj = (i: number, patch: Record<string, unknown>) => setDraft(d => ({ ...d, receipt_adjustments: d.receipt_adjustments.map((a, j) => (j === i ? { ...a, ...patch } : a)) }))
+  const setLine = (i: number, patch: Record<string, unknown>) => setDraft(patchLine(i, patch))
+  const setDisc = (i: number, k: number, patch: Record<string, unknown>) => setLine(i, patchDiscount(draft.lines[i], k, patch))
+  const setAdj = (i: number, patch: Record<string, unknown>) => setDraft(patchAdjustment(i, patch))
 
   return (
     <div className="overflow-x-auto -mx-1">

@@ -4,6 +4,7 @@ import { Icon } from '../../components/Icon'
 import { NumCell, TextCell } from './cells'
 import { ADJUSTMENT_KINDS, LINE_TYPES } from './labels'
 import type { Issue } from './problems'
+import { patchAdjustment } from './edit'
 
 type Props = {
   draft: ReceiptJson; setDraft: (f: (d: ReceiptJson) => ReceiptJson) => void; items: (Item | undefined)[]
@@ -13,7 +14,7 @@ type Props = {
 const TYPE = Object.fromEntries(LINE_TYPES)
 
 export function LineCards({ draft, setDraft, items, issues, selected, onOpen }: Props) {
-  const setAdj = (i: number, patch: Record<string, unknown>) => setDraft(d => ({ ...d, receipt_adjustments: d.receipt_adjustments.map((a, j) => (j === i ? { ...a, ...patch } : a)) }))
+  const setAdj = (i: number, patch: Record<string, unknown>) => setDraft(patchAdjustment(i, patch))
   return (
     <ul className="space-y-1.5">
       {draft.lines.map((l, i) => {

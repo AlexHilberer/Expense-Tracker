@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
-import { api, eur, eur0, SPECIAL_KEYS, type Category, type TsRow } from '../../api'
+import { api, childrenOf, eur, eur0, SPECIAL_KEYS, type Category, type TsRow } from '../../api'
 import { CategoryChecklist } from '../../components/CategoryChecklist'
 import { Chart, GHOST, SERIES } from '../../components/Chart'
 import { Icon } from '../../components/Icon'
 import { ExportMenu } from '../../components/ExportMenu'
-import { defaultRange, iso, isoWeek, monthName, parseIso, periodOf, range } from '../../period'
+import { QuickRanges, type QuickRange } from '../../components/QuickRanges'
+import { bucketLabel, defaultRange, iso, monthsBack, parseIso, periodOf, range } from '../../period'
 
 import type { AnalyseSearch } from '../Analyse'
 
@@ -14,18 +15,10 @@ const OTHER = 'Sonstige'
 const GRAN: [NonNullable<AnalyseSearch['g']>, string][] = [['day', 'Tag'], ['week', 'Woche'], ['month', 'Monat']]
 const BY: [NonNullable<AnalyseSearch['by']>, string][] = [['category', 'Kategorien'], ['store', 'Märkte']]
 
-function bucketLabel(b: string, g: AnalyseSearch['g']) {
-  const d = parseIso(b)
-  if (g === 'week') return `KW ${isoWeek(d).week}`
-  if (g === 'month') return `${monthName(d.getMonth()).slice(0, 3)} ${String(d.getFullYear()).slice(2)}`
-  return `${d.getDate()}.${d.getMonth() + 1}.`
-}
-
 /** Categories in tree order (depth first), so colours follow the tree and never the amounts. */
 function treeOrder(categories: Category[]) {
   const out: string[] = []
-  const walk = (parent: string | null) => categories.filter(c => c.parent_id === parent)
-    .sort((a, b) => a.name.localeCompare(b.name, 'de')).forEach(c => { out.push(c.id); walk(c.id) })
+  const walk = (parent: string | null) => childrenOf(categories, parent).forEach(c => { out.push(c.id); walk(c.id) })
   walk(null)
   return [...out, ...SPECIAL_KEYS.map(([k]) => k)]
 }
@@ -84,11 +77,13 @@ export function RangeView() {
   }, [q.data, colors, chosen])
 
   const total = keys.reduce((a, [, k]) => a + k.total, 0)
-  const quick = [
-    ['Seit Vormonat', defaultRange(today), 'week'], ['Diese Woche', range(periodOf('week', today)), 'day'], ['Dieser Monat', range(periodOf('month', today)), 'day'],
-    ['Letzte 3 Monate', { date_from: iso(new Date(today.getFullYear(), today.getMonth() - 2, 1)), date_to: iso(today) }, 'week'],
-    ['Jahr', range(periodOf('year', today)), 'month'],
-  ] as const
+  const quick: QuickRange[] = [
+    { label: 'Seit Vormonat', range: defaultRange(today), granularity: 'week' },
+    { label: 'Diese Woche', range: range(periodOf('week', today)), granularity: 'day' },
+    { label: 'Dieser Monat', range: range(periodOf('month', today)), granularity: 'day' },
+    { label: 'Letzte 3 Monate', range: monthsBack(today, 2), granularity: 'week' },
+    { label: 'Jahr', range: range(periodOf('year', today)), granularity: 'month' },
+  ]
 
   return (
     <div className="space-y-5">
@@ -98,12 +93,7 @@ export function RangeView() {
           <p className="text-sm text-muted">{bucketLabel(from, 'day')}{parseIso(from).getFullYear()} – {bucketLabel(to, 'day')}{parseIso(to).getFullYear()} · {eur(total)}</p>
         </div>
         <div className="flex min-w-0 max-w-full items-end gap-2">
-          <div className="-mx-1 flex min-w-0 gap-2 overflow-x-auto px-1 pb-1">
-            {quick.map(([l, r, gr]) => (
-              <button key={l} className="btn-light shrink-0 whitespace-nowrap aria-pressed:border-violet-400/50 aria-pressed:bg-violet-500/20" aria-pressed={from === r.date_from && to === r.date_to}
-                      onClick={() => set({ from: r.date_from, to: r.date_to, g: gr })}>{l}</button>
-            ))}
-          </div>
+          <QuickRanges ranges={quick} from={from} to={to} onPick={r => set({ from: r.range.date_from, to: r.range.date_to, g: r.granularity })} />
           <div className="shrink-0 pb-1"><ExportMenu range={{ date_from: from, date_to: to }} /></div>
         </div>
       </header>

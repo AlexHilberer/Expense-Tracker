@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { SPECIAL_KEYS, type Category } from '../api'
+import { childrenOf, SPECIAL_KEYS, toggleIn, type Category } from '../api'
 import { Icon } from './Icon'
 
 // Tree with checkboxes at every depth; a checked child is split out of its checked parent.
@@ -9,9 +9,9 @@ export function CategoryChecklist({ categories, selected, onChange }: {
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [query, setQuery] = useState('')
   const q = query.trim().toLowerCase()
-  const children = (parent: string | null) => categories.filter(c => c.parent_id === parent).sort((a, b) => a.name.localeCompare(b.name, 'de'))
-  const toggle = (id: string) => { const n = new Set(selected); if (n.has(id)) n.delete(id); else n.add(id); onChange(n) }
-  const expand = (id: string) => setOpen(o => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  const children = (parent: string | null) => childrenOf(categories, parent)
+  const toggle = (id: string) => onChange(toggleIn(selected, id))
+  const expand = (id: string) => setOpen(o => toggleIn(o, id))
 
   const row = (id: string, label: string, depth: number, hasKids: boolean) => (
     <li key={id} className="flex items-center gap-1" style={{ paddingLeft: depth * 16 }}>

@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { api, type Category } from '../api'
+import { api, childrenOf, type Category } from '../api'
 import { Icon } from './Icon'
 import { toastError } from './Toast'
 
@@ -17,7 +17,7 @@ export function CategoryPicker({ categories, value, onChange }: { categories: Ca
   const q = query.trim().toLowerCase()
   const shown = q
     ? categories.filter(c => c.is_leaf && (c.path.toLowerCase().includes(q) || c.synonyms.some(s => s.toLowerCase().includes(q)))).slice(0, 30)
-    : categories.filter(c => c.parent_id === at).sort((a, b) => a.name.localeCompare(b.name, 'de'))
+    : childrenOf(categories, at)
   const choose = (c: Category) => {
     if (!c.is_leaf) { setAt(c.id); setQuery(''); return }
     onChange(c.id); setOpen(false); setQuery('')

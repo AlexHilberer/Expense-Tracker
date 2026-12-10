@@ -6,7 +6,7 @@ import { Hint } from '../../components/Hint'
 import { MarketSelect } from '../../components/MarketSelect'
 import { Menu } from '../../components/Menu'
 import { toast, toastError } from '../../components/Toast'
-import { NameForm } from './ProductTree'
+import { NameForm } from '../../components/NameForm'
 
 export function Markets() {
   const qc = useQueryClient()

@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
-import { api, eur, type Upload, storeName } from '../api'
+import { api, eur, fmtDateTime, type Upload, storeName } from '../api'
 import { Avatar } from '../components/Avatar'
 import { CaptureBox } from '../components/CaptureBox'
 import { Icon } from '../components/Icon'
+import { Thumb } from '../components/Thumb'
 import { Menu } from '../components/Menu'
 import { ProcessingQueue } from '../components/ProcessingQueue'
 import { StatusPill } from '../components/Status'
@@ -12,16 +13,12 @@ import { toast, toastError } from '../components/Toast'
 import { UploadDownloads, UploadError } from '../components/UploadFiles'
 import { flush, list, remove, subscribe, type Queued } from '../queue'
 
-const day = (iso: string) => new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
-
 function UploadRow({ u, refetch }: { u: Upload; refetch: () => void }) {
   const doc = u.documents[0]
   const act = (p: Promise<unknown>, done: string) => void p.then(() => { toast(done, { kind: 'ok' }); refetch() }, toastError)
   return (
     <li className="flex items-center gap-3 py-2.5">
-      {doc ? <img src={`/api/documents/${doc.id}/thumb`} alt="" loading="lazy" onError={e => { e.currentTarget.style.visibility = 'hidden' }}
-                  className="h-12 w-9 shrink-0 rounded-md bg-white/5 object-cover object-top" />
-           : <span className="grid h-12 w-9 shrink-0 place-items-center rounded-md bg-white/5 text-faint"><Icon name="file" /></span>}
+      <Thumb src={doc ? `/api/documents/${doc.id}/thumb` : null} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-sm">
           {u.receipts.length ? u.receipts.map(r => (
@@ -30,7 +27,7 @@ function UploadRow({ u, refetch }: { u: Upload; refetch: () => void }) {
             </Link>)) : u.stage === 'done' ? <span className="min-w-0 text-muted [overflow-wrap:anywhere]">{u.documents.map(x => x.filename).join(', ')}</span>
                                            : <span className="text-muted">Wird verarbeitet</span>}
         </div>
-        <div className="flex flex-wrap items-center gap-x-2 text-xs text-faint">{day(u.created_at)}<UploadError u={u} /></div>
+        <div className="flex flex-wrap items-center gap-x-2 text-xs text-faint">{fmtDateTime(u.created_at)}<UploadError u={u} /></div>
       </div>
       <Avatar who={u.added_by} />
       {u.status === 'failed' && <UploadDownloads u={u} />}

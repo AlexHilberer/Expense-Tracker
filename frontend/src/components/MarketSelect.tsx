@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from '../api'
-import { NameForm } from '../pages/products/ProductTree'
+import { NameForm } from './NameForm'
 import { toast, toastError } from './Toast'
 
 const NEW = 'new'

@@ -1,7 +1,7 @@
 // Pick what the price history shows: a whole category (e.g. all red wines) or single products, walking the tree.
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { api } from '../../api'
+import { api, childrenOf } from '../../api'
 import { Icon } from '../../components/Icon'
 
 export function ProductSelect({ category, products, onChange }: {
@@ -18,7 +18,7 @@ export function ProductSelect({ category, products, onChange }: {
                           queryFn: () => (q ? api.products(q, 40) : api.products(undefined, 200, at)) })
   const chosen = useQuery({ queryKey: ['products', 'chosen', products], enabled: products.length > 0,
                             queryFn: () => Promise.all(products.map(api.product)) })
-  const subs = (cats.data ?? []).filter(c => c.parent_id === (at ?? null)).sort((a, b) => a.name.localeCompare(b.name, 'de'))
+  const subs = childrenOf(cats.data ?? [], at ?? null)
   const toggle = (id: number) => onChange(at ?? category, products.includes(id) ? products.filter(p => p !== id) : [...products, id])
   const label = products.length ? `${products.length} ${products.length === 1 ? 'Produkt' : 'Produkte'}`
     : category ? `Alle in ${byId.get(category)?.name ?? category}` : 'Produkte wählen'

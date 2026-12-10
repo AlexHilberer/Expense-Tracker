@@ -9,6 +9,7 @@ import { LineSheet } from './LineSheet'
 import { LineTable } from './LineTable'
 import { HeaderFields, ProblemList } from './Panels'
 import { analyse, draftSum, emptyLine, lineFromRow, lineRows, type Problem } from './problems'
+import { patchLine } from './edit'
 
 type Line = ReceiptJson['lines'][number]
 const LAYERS: [Layer, string][] = [['problems', 'Probleme'], ['all', 'Alle'], ['none', 'Aus']]
@@ -67,7 +68,7 @@ export function Workspace({ receipt, initial, onSave, onSaved, saveLabel = 'Spei
     if (p.line !== undefined) { selectLine(p.line); if (small()) setSheet(p.line) }
     else if (p.row) { setSelLine(null); setSelRow(p.row); if (small()) setTab('photo') }
   }
-  const setLine = (i: number, patch: Record<string, unknown>) => setDraft(d => ({ ...d, lines: d.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) }))
+  const setLine = (i: number, patch: Record<string, unknown>) => setDraft(patchLine(i, patch))
   const addLine = () => { setDraft(d => ({ ...d, lines: [...d.lines, emptyLine()] })); selectLine(draft.lines.length); if (small()) setSheet(draft.lines.length) }
   const adopt = (rowId: string) => {
     const row = receipt?.rows?.find(r => r.id === rowId)

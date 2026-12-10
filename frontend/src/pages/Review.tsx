@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearch } from '@tanstack/react-router'
-import { api, eur, fmtDate, storeName } from '../api'
+import { api, eur, fmtDate, fmtDateTime, storeName } from '../api'
 import { Avatar } from '../components/Avatar'
 import { Icon } from '../components/Icon'
+import { Thumb } from '../components/Thumb'
 import { Menu } from '../components/Menu'
 import { reasonIcon, reasonText } from '../components/Status'
 import { toast, toastError } from '../components/Toast'
@@ -61,14 +62,12 @@ export function Review() {
             <li key={u.id} className="flex items-center gap-3 py-2.5">
               {u.documents[0] && (
                 <a href={u.documents[0].url} target="_blank" rel="noreferrer" className="shrink-0" aria-label="Datei ansehen">
-                  <img src={`/api/documents/${u.documents[0].id}/thumb`} alt="" loading="lazy"
-                       onError={e => { e.currentTarget.style.visibility = 'hidden' }}
-                       className="h-12 w-9 rounded-md bg-white/5 object-cover object-top" />
+                  <Thumb src={`/api/documents/${u.documents[0].id}/thumb`} />
                 </a>)}
               <div className="min-w-0 flex-1">
                 <div className="[overflow-wrap:anywhere]">{u.documents.map(x => x.filename).join(', ')}</div>
                 <div className="flex flex-wrap items-center gap-x-2 text-xs text-faint">
-                  {new Date(u.created_at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                  {fmtDateTime(u.created_at)}
                   <UploadError u={u} />
                 </div>
               </div>

@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useModal } from './useModal'
 import { api, type AssistantContext, type Proposal } from '../api'
 import { Icon, type IconName } from './Icon'
 import { toast, toastError } from './Toast'
@@ -40,12 +41,7 @@ function Chat({ open }: { open: Open }) {
   const kind = open.context.item_id ? 'item' : open.context.product_id ? 'product' : 'none'
 
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [turns, busy])
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
-    window.addEventListener('keydown', onKey)
-    document.body.style.overflow = 'hidden'
-    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = '' }
-  }, [])
+  useModal(close)
 
   const send = async (message: string) => {
     if (!message.trim() || busy) return
