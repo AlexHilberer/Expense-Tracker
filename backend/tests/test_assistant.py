@@ -129,7 +129,7 @@ def test_renaming_from_a_line_renames_the_product_for_all_purchases(client, monk
     monkeypatch.setattr(assistant.llm, 'respond', s)
     res = _ask(client, 'Das Produkt soll Kakaogetränk heißen', {'item_id': item['id']})
     assert f'product_id={pid}' in s.seen[0]['instructions'] and '1 Käufe' in s.seen[0]['instructions']
-    assert res['proposals'][0]['label'] == 'Produkt „Kakao“ umbenennen in „Kakaogetränk“ (alle 1 Käufe)'
+    assert res['proposals'][0]['label'] == 'Produkt „Kakao“ umbenennen in „Kakaogetränk“ (alle 1 Käufe) · künftige Bons damit kommen zur Prüfung'
     assert client.post('/api/assistant/apply', json={'actions': res['proposals']}).status_code == 200
     db.expire_all()
     assert db.get(Product, pid).name == 'Kakaogetränk'

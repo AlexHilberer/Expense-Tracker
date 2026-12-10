@@ -117,7 +117,7 @@ class ReceiptItem(Base):
     amount_unit: Mapped[str | None] = mapped_column(String(5))
     unit_price_normalized: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
     product_id: Mapped[int | None] = mapped_column(ForeignKey('products.id', ondelete='SET NULL'), index=True)
-    match_source: Mapped[str | None] = mapped_column(String(20))    # alias|llm|user
+    match_source: Mapped[str | None] = mapped_column(String(20))    # alias|alias_check|llm|user
     match_confidence: Mapped[float | None] = mapped_column(Float)
     needs_review: Mapped[bool] = mapped_column(Boolean, default=False)
 
@@ -221,6 +221,7 @@ class ProductAlias(Base):
     pack_size: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))   # remembered with the text
     pack_unit: Mapped[str | None] = mapped_column(String(5))
     pack_source: Mapped[str | None] = mapped_column(String(20))       # text|llm|user
+    always_review: Mapped[bool] = mapped_column(Boolean, default=False, server_default='false')  # learned from a big rename
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     product: Mapped[Product] = relationship()
     __table_args__ = (UniqueConstraint('raw_norm', 'chain', name='uq_alias_raw_chain'),)

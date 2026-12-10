@@ -175,7 +175,8 @@ def test_user_product_assignment_becomes_alias(client, fakes):
     worker.drain()
     rid2 = client.get(f"/api/uploads/{up2['id']}").json()['receipts'][0]['id']
     item2 = client.get(f'/api/receipts/{rid2}').json()['items'][0]
-    assert item2['match_source'] == 'alias' and item2['product']['name'] == 'Kakaogetränk'
+    assert item2['product']['name'] == 'Kakaogetränk'
+    assert item2['match_source'] == 'alias_check' and item2['needs_review']   # 'Kakao' -> 'Kakaogetränk' is no typo
     hist = client.get(f"/api/products/{res['product_id']}").json()['history']
     assert len(hist) == 2 and hist[0]['list_price'] == 1.79 and hist[0]['paid_price'] == 1.25
     listed = {p['name']: p for p in client.get('/api/products').json()}['Kakaogetränk']

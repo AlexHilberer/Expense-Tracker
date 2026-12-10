@@ -380,7 +380,9 @@ def assign_product(db: Session, item: ReceiptItem, product_name: str, category_i
         confirm_category(db, category_id)
     product.confirmed = True
     chain = (item.receipt.store.chain if item.receipt.store else None) or ''
-    matching.set_alias(db, item.raw_text, chain, product, 'user', 1.0)
+    alias = matching.set_alias(db, item.raw_text, chain, product, 'user', 1.0)
+    if item.product is not None and matching.big_change(item.product.name, product.name):
+        alias.always_review = True
     touched = {item.receipt}
     for other in db.scalars(select(ReceiptItem).where(ReceiptItem.raw_text == item.raw_text,
                                                       ReceiptItem.match_source != 'user')):
@@ -395,16 +397,20 @@ def assign_product(db: Session, item: ReceiptItem, product_name: str, category_i
 
 
 def edit_product(db: Session, product: Product, name: str | None, category_id: str | None) -> Product:
-    """Rename / move a product; renaming to another product's name merges both (items and aliases move over)."""
+    """Rename / move a product; renaming to another product's name merges both (items and aliases move over).
+    A big rename keeps its learned receipt texts under review on every later match."""
     target = product
     if name and name.strip() != product.name:
         other = db.scalar(select(Product).where(func.lower(Product.name) == name.strip().lower(), Product.id != product.id))
+        flag = {'always_review': True} if matching.big_change(product.name, name) else {}
         if other:
             db.execute(update(ReceiptItem).where(ReceiptItem.product_id == product.id).values(product_id=other.id))
-            db.execute(update(ProductAlias).where(ProductAlias.product_id == product.id).values(product_id=other.id))
+            db.execute(update(ProductAlias).where(ProductAlias.product_id == product.id).values(product_id=other.id, **flag))
             db.delete(product)
             target = other
         else:
+            if flag:
+                db.execute(update(ProductAlias).where(ProductAlias.product_id == product.id).values(**flag))
             product.name = name.strip()
     if category_id:
         target.category_id = category_id

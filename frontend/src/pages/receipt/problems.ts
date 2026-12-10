@@ -31,7 +31,7 @@ export function analyse(draft: ReceiptJson, v: Validation | null, items: (Item |
   }
   items.forEach((it, i) => {
     if (it?.needs_review) {
-      const text = 'Produkt unsicher'
+      const text = it.match_source === 'alias_check' ? 'Stark umbenannt · prüfen' : 'Produkt unsicher'
       add(i, { level: 'warn', text })
       problems.push({ key: `match-${i}`, level: 'warn', line: i, text: `${draft.lines[i]?.raw_text}: ${text}` })
     }

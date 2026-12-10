@@ -15,7 +15,7 @@ from .auth import require_user
 from .config import get_settings
 from .db import get_db
 from .extraction import llm
-from .matching import normalize
+from .matching import big_change, normalize
 from .models import Category, Product, ProductAlias, Receipt, ReceiptItem, Store
 
 router = APIRouter(prefix='/api/assistant', dependencies=[Depends(require_user)])
@@ -23,6 +23,7 @@ router = APIRouter(prefix='/api/assistant', dependencies=[Depends(require_user)]
 MAX_ROUNDS = 8
 MAX_MESSAGES = 30
 MAX_TEXT = 2000
+REVIEW_NOTE = ' · künftige Bons damit kommen zur Prüfung'
 
 INSTRUCTIONS = """Du bist der Katalog-Assistent eines privaten Haushaltsbuchs (Kassenbons aus deutschen Supermärkten,
 Drogerien usw.). Du pflegst den gemeinsamen Katalog: Kategorienbaum -> generische Produkte -> Bon-Texte (Aliase).
@@ -227,8 +228,10 @@ class Turn:
         path = self.leaf(category_id)
         existing = self.db.scalar(select(Product).where(func.lower(Product.name) == name.lower()))
         what = f'bestehendes Produkt „{existing.name}“' if existing else f'neues Produkt „{name}“'
+        current = _item(self.db, item_id).product
+        check = REVIEW_NOTE if current and big_change(current.name, name) else ''
         return self._propose({'type': 'assign_item', 'item_id': item_id, 'product_name': name, 'category_id': category_id},
-                             f'Nur diese Zeile → {what} in {path}')
+                             f'Nur diese Zeile → {what} in {path}{check}')
 
     def propose_edit_product(self, product_id: int, name: str | None, category_id: str | None):
         p = self.db.get(Product, product_id)
@@ -247,7 +250,8 @@ class Turn:
             raise ToolError('nichts zu ändern: Name und Kategorie sind schon so')
         n = self.db.scalar(select(func.count(ReceiptItem.id)).where(ReceiptItem.product_id == p.id))
         return self._propose({'type': 'edit_product', 'product_id': product_id, 'name': name, 'category_id': category_id},
-                             f'Produkt „{p.name}“ {" und ".join(parts)} (alle {n} Käufe)')
+                             f'Produkt „{p.name}“ {" und ".join(parts)} (alle {n} Käufe)'
+                             + (REVIEW_NOTE if name and big_change(p.name, name) else ''))
 
     def propose_rename_category(self, category_id: str, name: str):
         c = self.db.get(Category, category_id)

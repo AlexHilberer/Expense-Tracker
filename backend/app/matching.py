@@ -7,6 +7,7 @@ Fuzzy (pg_trgm) and embedding candidates are the next steps. Every decision is s
 confidence; user corrections become aliases with confidence 1.0, so the next receipt matches without the LLM.
 """
 import re
+from difflib import SequenceMatcher
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -43,6 +44,16 @@ For each input line return:
 - confidence 0..1: how sure you are about product AND category. Cryptic abbreviations you cannot resolve: < 0.6.
   Even then give your best concrete guess - never a placeholder like 'Unbekanntes Produkt' or 'Haushaltsartikel'.
 - pack_size + pack_unit: content of ONE pack as printed in the article text ('250g' -> 250 g, 'Kakao 1L' -> 1 l, '6ST' -> 6 pcs, '4x150g' -> 600 g, OCR-glued '300mlD' -> 300 ml). null if no size is printed - never guess from typical pack sizes."""
+
+
+BIG_CHANGE_BELOW = 0.8   # name similarity; typos ('Kakoa' -> 'Kakao') stay above
+
+
+def big_change(old: str | None, new: str | None) -> bool:
+    """A rename that changes what the product is, not just its spelling: its learned texts stay under review."""
+    if not old or not new:
+        return False
+    return SequenceMatcher(None, normalize(old), normalize(new)).ratio() < BIG_CHANGE_BELOW
 
 
 def normalize(raw: str) -> str:
@@ -100,6 +111,7 @@ def set_alias(db: Session, raw_text: str, chain: str, product: Product, source: 
         a.product_id, a.source, a.confidence = product.id, source, confidence
     if pack and a.pack_source != 'user':
         a.pack_size, a.pack_unit, a.pack_source = pack[0], pack[1], pack_source
+    return a
 
 
 def apply_quantities(item: ReceiptItem, pack: tuple | None, source: str | None):
@@ -148,8 +160,9 @@ def match_receipt(db: Session, settings: Settings, receipt: Receipt) -> dict:
         if item.match_source == 'user':
             continue
         if a:
-            item.product_id, item.match_source, item.match_confidence = a.product_id, 'alias', a.confidence
-            item.needs_review = a.confidence < settings.match_auto_threshold
+            item.product_id, item.match_confidence = a.product_id, a.confidence
+            item.match_source = 'alias_check' if a.always_review else 'alias'
+            item.needs_review = a.confidence < settings.match_auto_threshold or a.always_review
             stats['alias'] += 1
         else:
             todo.append(item)
