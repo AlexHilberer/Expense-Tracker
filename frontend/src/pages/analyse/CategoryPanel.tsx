@@ -8,9 +8,10 @@ export function CategoryPanel({ cur, cmp, path, onPath, cats }: {
 }) {
   const nav = useNavigate()
   const parent = path[path.length - 1]
+  const isLeaf = !!cats[parent]?.is_leaf
   const now = useQuery({ queryKey: ['catStats', parent, cur], queryFn: () => api.catStats({ parent, ...cur }) })
   const before = useQuery({ queryKey: ['catStats', parent, cmp], queryFn: () => api.catStats({ parent, ...cmp }) })
-  const products = useQuery({ queryKey: ['catItems', parent, cur], enabled: !!parent, queryFn: () => api.catItems({ category_id: parent, limit: 12, ...cur }) })
+  const products = useQuery({ queryKey: ['catItems', parent, cur], enabled: isLeaf, queryFn: () => api.catItems({ category_id: parent, limit: 12, ...cur }) })
   const prev = new Map((before.data ?? []).map(s => [s.id, s.total]))
   const rows = (now.data ?? []).map(s => ({
     id: s.id, total: s.total, before: prev.get(s.id) ?? 0, clickable: !s.id.startsWith('_') && s.id !== parent,
@@ -30,9 +31,9 @@ export function CategoryPanel({ cur, cmp, path, onPath, cats }: {
           </span>
         ))}
       </nav>
-      {(!parent || rows.length > 0) && <RankBars rows={rows} onPick={r => onPath([...path, r.id])} />}
-      {parent && (
-        <div className={rows.length ? 'mt-4 border-t border-line pt-3' : ''}>
+      {!isLeaf && <RankBars rows={rows} onPick={r => onPath([...path, r.id])} />}
+      {isLeaf && (
+        <div>
           <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted">Produkte</h3>
           <RankBars empty="Keine Produkte in diesem Zeitraum."
                     rows={(products.data ?? []).map(p => ({ id: String(p.product_id), name: p.name, total: p.total, clickable: true,

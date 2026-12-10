@@ -59,9 +59,13 @@ await visit('/analyse', 'analyse-week', {
 })
 await visit('/analyse?p=month', 'analyse-month', {
   check: async p => {
-    const cat = p.locator('.card', { hasText: 'Kategorien' }).locator('li button:enabled').first()
-    await cat.click()
-    await p.getByRole('heading', { name: 'Produkte', exact: true }).waitFor({ timeout: 5000 })
+    const card = p.locator('.card', { hasText: 'Kategorien' })
+    const products = p.getByRole('heading', { name: 'Produkte', exact: true })
+    for (let depth = 0; depth < 4 && !(await products.isVisible()); depth++) {   // drill down to a leaf
+      await card.locator('li button:enabled').first().click()
+      await p.waitForTimeout(400)
+    }
+    await products.waitFor({ timeout: 5000 })
   },
 })
 await visit('/analyse?p=month', 'analyse-export', {
