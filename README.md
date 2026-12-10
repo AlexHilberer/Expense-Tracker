@@ -1,54 +1,203 @@
 # Expense Tracker
 
-Personal purchase history from receipt photos: photo → OCR (Azure Document Intelligence, free tier) → LLM
-(Foundry) → checks → products & categories → dashboard.
+Self-hosted purchase history built from receipt photos and PDFs. Every receipt is read line by line, checked for
+arithmetic consistency, matched to generic products and categories, and turned into a spending dashboard with
+price history per product.
 
+![Monthly analysis](docs/screenshots/analyse-month.png)
+
+<p align="center">
+  <img src="docs/screenshots/start-phone.png" width="30%" alt="Start page on a phone" />
+  <img src="docs/screenshots/receipt-phone.png" width="30%" alt="Editing a receipt line on a phone" />
+  <img src="docs/screenshots/analyse-phone.png" width="30%" alt="Weekly analysis on a phone" />
+</p>
+
+## Features
+
+- **Capture:** photograph receipts or upload images and PDFs (HEIC, AVIF and multi-page files included). Uploads
+  queue offline in the browser and are processed in the background with live progress.
+- **Extraction:** OCR rows (Azure AI Document Intelligence) or the PDF text layer are read by an LLM with a strict
+  JSON schema. Every line, discount and total keeps a reference to the OCR rows it came from.
+- **Checks:** sum, per-VAT-rate totals, quantity × unit price, and an OCR cross-check that every amount appears in
+  its source rows. Receipts that fail get a second reading from the image; open points go to review.
+- **Review workspace:** the receipt image with highlighted rows next to editable lines, re-checked live while
+  editing. Lines without a confident match, missing dates and possible duplicates are flagged.
+- **Duplicates:** detected from fiscal (TSE) data, store, date and total, or identical lines, across all users.
+- **Products and categories:** each line is matched to a generic product in a category tree. Confirmed matches
+  become aliases, so recurring items are filed without an LLM call. Pack sizes and weights give a price per
+  kg, litre or piece.
+- **Catalog assistant:** a chat that reads the catalog and proposes changes (new category, move or rename a
+  product, reassign a line). Nothing is written until the proposals are applied.
+- **Markets:** branches of a chain are grouped into one market, assigned automatically from store profiles.
+- **Analysis:** week, month and year views with comparison periods, free date ranges by category or market, basket
+  facts, weekday rhythm, cheapest market per product, and price history of a product or a whole category, before
+  and after discounts.
+- **Export:** CSV of lines, receipts, products and categories for any date range.
+- **Accounts:** optional OpenID Connect login; every receipt shows who added it.
+- **Mobile first:** every page works at 390 px width; dark theme; no external requests (fonts and icons are bundled).
+
+| | |
+|---|---|
+| ![Free range by category](docs/screenshots/analyse-range.png) | ![Price history and insights](docs/screenshots/insights.png) |
+| ![Receipt lines with products](docs/screenshots/receipt.png) | ![Catalog assistant](docs/screenshots/assistant.png) |
+| ![Category tree](docs/screenshots/products.png) | ![Markets](docs/screenshots/markets.png) |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Browser
+        UI["React SPA<br/>(IndexedDB upload queue)"]
+    end
+    subgraph Container["App container"]
+        API["FastAPI<br/>REST API + static UI"]
+        W["Job worker<br/>(thread)"]
+    end
+    DB[("PostgreSQL 17<br/>data, job queue, OCR cache")]
+    FS[("Receipt files<br/>(volume)")]
+    OCR["Azure AI<br/>Document Intelligence"]
+    LLM["Microsoft Foundry<br/>LLM (Responses API)"]
+
+    UI -- "/api" --> API
+    API --> DB
+    API --> FS
+    W -- "FOR UPDATE SKIP LOCKED" --> DB
+    W --> OCR
+    W --> LLM
 ```
-backend/          FastAPI + SQLAlchemy + Alembic, extraction pipeline, Postgres job worker, tests
-frontend/         Vite + React + TS + Tailwind + TanStack Query/Router + ECharts
-taxonomy/         categories.yaml – edit freely (stable ids), synced into the DB on start
-store_profiles/   per-chain hints as data (optional; generic rules work without)
-research/         extraction lab (experiments behind the design)
+
+Processing of one upload:
+
+```mermaid
+flowchart LR
+    U[Upload] --> Q[Job queue]
+    Q --> R{PDF with<br/>text layer?}
+    R -- yes --> T[pdftotext]
+    R -- no --> O[OCR rows<br/>deskew, split]
+    T --> X[LLM extraction<br/>strict JSON schema]
+    O --> X
+    X --> C{Checks}
+    C -- fail --> S[Second opinion<br/>from the image] --> C2{Checks}
+    C -- ok --> M
+    C2 --> M[Market + duplicates]
+    M --> P[Product matching<br/>aliases, then LLM]
+    P --> D{Open points?}
+    D -- no --> DONE[Dashboard]
+    D -- yes --> REV[Review] --> DONE
 ```
+
+- **Store knowledge is data.** Chain names, identifiers and layout notes live in `store_profiles/*.yaml`;
+  verified receipts of the same chain are added to the prompt as examples. The extraction code has no
+  chain-specific rules.
+- **Traceable decisions.** Every pipeline step (routing, prompts, checks, second opinion, market, matching) is
+  stored per run and shown in the debug view of a receipt.
+- **Catalog.** `taxonomy/categories.yaml` is the base category tree, synced on start; categories can also be
+  created in the app. Products always sit in leaf categories.
+
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| Backend | Python 3.11, FastAPI, SQLAlchemy 2, Alembic, psycopg 3, Pillow, poppler-utils |
+| Database | PostgreSQL 17 with pgvector (job queue via `SELECT … FOR UPDATE SKIP LOCKED`) |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, TanStack Query and Router, Apache ECharts |
+| AI services | Azure AI Document Intelligence (`prebuilt-read`), Microsoft Foundry (Responses API, structured output) |
+| Auth | OpenID Connect (Authlib), signed session cookie |
+| Delivery | Single Docker image (UI + API + worker), GitHub Actions deployment |
+
+## Quick start
+
+Requirements: Docker, an Azure AI Document Intelligence resource and a Microsoft Foundry model deployment.
+
+```bash
+cp .env.example .env                                   # fill in the endpoints and keys
+docker compose -f docker-compose.dev-db.yml up -d      # PostgreSQL 17 + pgvector
+docker compose -f docker-compose.yml -f docker-compose.with-dev-db.yml up -d --build
+```
+
+Open http://localhost:8000. Migrations run on start. To explore the dashboard without real receipts:
+
+```bash
+docker exec expense-tracker python -m app.cli demo        # 26 weeks of generated receipts
+docker exec expense-tracker python -m app.cli demo --clear
+```
+
+## Configuration
+
+All settings come from `.env` (see `.env.example`).
+
+| Variable | Description |
+|---|---|
+| `DATABASE_URL` | PostgreSQL connection, e.g. `postgresql+psycopg://user:pass@host:5432/expenses` |
+| `AZURE_DOCINT_ENDPOINT`, `AZURE_DOCINT_KEY` | Azure AI Document Intelligence resource |
+| `LLM_ENDPOINT`, `LLM_API_KEY` | Foundry Responses API URL and key |
+| `LLM_MODEL` | Model deployment used for extraction and matching |
+| `LLM_FALLBACK_MODEL` | Optional model for the second reading (default: `LLM_MODEL`) |
+| `LLM_REASONING_EFFORT` | Optional: `low`, `medium` or `high` |
+| `STORAGE_PATH` | Directory for receipt files and rendered pages |
+| `MATCH_AUTO_THRESHOLD` | Confidence above which a product match needs no review (default `0.85`) |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URI` | OpenID Connect login; login is enabled when `OIDC_ISSUER` is set |
+| `SESSION_SECRET` | At least 32 random characters, required with login |
+| `APP_PORT`, `APP_BIND` | Published port and bind address of the container (default `0.0.0.0:8000`) |
+| `DEV_DB_*` | User, password, database, port and bind address of the development database |
 
 ## Development
 
 ```bash
-cp .env.example .env                                   # fill in keys
-docker compose -f docker-compose.dev-db.yml up -d      # Postgres 17 + pgvector
-
+# backend (system package: poppler-utils)
 cd backend
-python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt   # + system: poppler-utils
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/alembic upgrade head
-.venv/bin/uvicorn app.main:app --reload                # API :8000 (+ worker thread)
+.venv/bin/uvicorn app.main:app --reload                # API on :8000 with the worker thread
 
-cd ../frontend && npm install && npm run dev           # UI :5173 (proxies /api), reachable in the LAN
+# frontend
+cd frontend && npm install && npm run dev              # UI on :5173, proxies /api
 ```
 
-Tests:
-```bash
-cd backend && .venv/bin/pytest            # unit + API flow tests on database <name>_test (create it once:
-                                          #   docker exec expense-tracker-dev-db createdb -U expenses expenses_test)
-cd frontend && npm run build && node e2e/smoke.mjs http://127.0.0.1:8000   # browser smoke test (built UI)
+| Task | Command |
+|---|---|
+| Backend tests | `cd backend && .venv/bin/pytest` (uses the database `<name>_test`; OCR and LLM are replaced by fakes) |
+| Lint and type check | `cd frontend && npm run lint && npm run build` |
+| Browser smoke test | `cd frontend && node e2e/smoke.mjs http://127.0.0.1:8000` (390 px layout, no external requests) |
+| README screenshots | `cd frontend && node e2e/screenshots.mjs <url-of-an-app-with-demo-data>` |
+| New migration | edit `backend/app/models.py`, then `.venv/bin/alembic revision --autogenerate -m "<message>"` |
+| Re-run matching | `python -m app.cli rematch` |
+| Re-file products after taxonomy edits | `python -m app.cli recategorize` |
+
+The extraction lab in `research/extraction/` runs extraction paths on sample files, simulates phone photos and
+scores results against hand-verified golden files (`python3 -m lab --help`).
+
+## Deployment
+
+`docker compose up -d --build` runs the app container against an external PostgreSQL given by `DATABASE_URL`.
+Receipt files are stored in the named volume `receipts`; `taxonomy/` and `store_profiles/` are mounted read-only,
+so edits apply without a rebuild. The included GitHub Actions workflow deploys every push to `main` through a
+self-hosted runner.
+
+## Project structure
+
 ```
-Flow tests replace OCR/LLM by fakes (free, deterministic). The smoke test needs a running app with some receipts.
-
-## Container
-
-One image (`Dockerfile`): built UI + API + worker, non-root, health check, migrations on start. Postgres stays
-external. Receipt files live in a volume; `taxonomy/` and `store_profiles/` are mounted (edits apply without a
-rebuild: taxonomy on restart or `POST /api/taxonomy/sync`).
-
-```bash
-# local, against the dev DB and ./data/receipts (same data as the non-container setup)
-docker compose -f docker-compose.dev-db.yml up -d
-docker compose -f docker-compose.yml -f docker-compose.with-dev-db.yml up -d --build    # http://localhost:8000
-
-# home server: DATABASE_URL in .env must point to the external Postgres (reachable from the container,
-# not "localhost"); receipts go into the named volume "receipts"
-docker compose up -d --build                                                            # http://<server>:8000
-
-docker logs -f expense-tracker        # API + worker log
-docker compose down                   # stop (data stays in the DB and the volume)
+backend/
+  app/                FastAPI app: API routers, services, matching, markets, stats, assistant, worker, CLI
+  app/extraction/     pipeline: OCR client, PDF text layer, row model, prompt, checks, store knowledge
+  alembic/            database migrations
+  tests/              unit and API flow tests
+frontend/
+  src/pages/          start, analysis, receipts, review workspace, products and markets
+  src/components/     shared UI: charts, pickers, upload queue, assistant panel
+  e2e/                smoke test and screenshot script
+taxonomy/             base category tree
+store_profiles/       per-chain names, identifiers and layout notes
+research/extraction/  extraction lab
+docs/screenshots/     README images (generated from demo data)
 ```
-`APP_PORT` / `APP_BIND` in `.env` change the published port (default `0.0.0.0:8000`, i.e. reachable in the LAN).
+
+## Privacy
+
+Receipts are stored in your own database and volume. Images and text are sent only to the Azure AI Document
+Intelligence and Foundry resources configured in `.env`. The UI loads no third-party resources.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Third-party components and a disclaimer are listed in [NOTICE](NOTICE).
+To cite this project, use [CITATION.cff](CITATION.cff).
