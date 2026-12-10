@@ -21,14 +21,16 @@ from .models import Category, Product, ProductAlias, Receipt, ReceiptItem
 
 INSTRUCTIONS = """You map German receipt article texts to GENERIC products and categories for a personal spending tracker.
 
-You get the top-level categories, fuzzy-search candidates per line ('#id name - category path') and two tools:
-browse(category_id) lists a category's subcategories and the products filed there ('' = top level);
-search(query) finds products, learned receipt texts and categories by similarity.
-Explore before you answer: check the candidates, browse the fitting category and its neighbours, and search again
-with expanded abbreviations or synonyms when the candidates don't fit. Search one product per query with a
-few generic words, without store labels or brands ('KLC', 'K-Classic', 'JA!', 'Kaufland'): 'Mozzarella', not a list
-of several products. Call several tools at once (one search per unclear line, one browse per fitting group).
-Take as many steps as you need, then answer.
+You get the top-level categories, fuzzy-search candidates per line ('#id name - category path') and three tools.
+Explore the catalog step by step before you answer:
+1. outline(category_id): the subcategories of a group, up to three levels deep, with product counts.
+2. products(category_id): the products filed in ONE leaf (marked [leaf] in the outline).
+3. search(query): products, learned receipt texts and categories similar to ONE product, for unclear lines and to
+   double-check a candidate. Use a few generic words without store labels or brands ('KLC', 'K-Classic', 'JA!'):
+   'Mozzarella', not a list of several products.
+Outline the fitting groups first, then open the fitting leaves and their close neighbours, and search again with
+expanded abbreviations or synonyms when nothing fits. Call several tools at once (one outline per fitting group,
+one products per fitting leaf, one search per unclear line). Take as many steps as you need, then answer.
 You may also CREATE a new product: when no existing product is the same generic thing, set product_id to null and
 give the new product's name and category - that is a normal, expected answer, not a fallback. Never force an article
 onto a product that merely sits in the same category ('Haribo Goldbären' is not 'Schokoriegel'; 'Tofu' is not 'Käse').
@@ -61,7 +63,7 @@ BIG_CHANGE_BELOW = 0.8   # name similarity; typos ('Kakoa' -> 'Kakao') stay abov
 RECATEGORIZE_BATCH = 150
 MAX_ROUNDS = 8           # the last round has no tools, so the model must answer
 CANDIDATES = 5
-BROWSE_LIMIT = 250        # products per browse; bigger subtrees show one level with counts
+OUTLINE_LEVELS = 3
 SIMILAR = 0.3            # pg_trgm similarity threshold for search hits
 
 
@@ -163,56 +165,59 @@ def _fn(name: str, description: str, properties: dict) -> dict:
                            'properties': properties}}
 
 
-TOOLS = [_fn('browse', "A category's whole subtree: every subcategory with the products filed there. '' = top level.",
+TOOLS = [_fn('outline', "Step 1: a category's subcategories up to three levels deep, with product counts. '' = top level.",
+             {'category_id': {'type': 'string'}}),
+         _fn('products', 'Step 2: the products filed in one leaf category (from outline).',
              {'category_id': {'type': 'string'}}),
          _fn('search', 'Products, learned receipt texts and categories similar to ONE product query (German).',
              {'query': {'type': 'string'}})]
 
 
 class Explorer:
-    """The catalog as the matching LLM sees it: one level or one search result at a time."""
+    """The catalog as the matching LLM sees it: an outline first, then the products of chosen categories."""
 
     def __init__(self, db: Session):
         self.db, self.paths = db, taxonomy.paths(db)
         self.counts = dict(db.execute(select(Product.category_id, func.count()).group_by(Product.category_id)).all())
+        self.children: dict[str | None, list[Category]] = {}
+        for c in db.scalars(select(Category).where(Category.active.is_(True)).order_by(Category.name)):
+            self.children.setdefault(c.parent_id, []).append(c)
 
     def call(self, name: str, args: dict) -> dict:
-        if name == 'browse':
-            return self.browse(args.get('category_id') or '')
+        if name in ('outline', 'products'):
+            return getattr(self, name)(args.get('category_id') or '')
         if name == 'search':
             return self.search(args.get('query') or '')
         return {'error': f'unknown tool {name}'}
 
-    def browse(self, category_id: str) -> dict:
+    def outline(self, category_id: str, levels: int = OUTLINE_LEVELS) -> dict:
         parent = category_id or None
         if parent and parent not in self.paths:
             return {'error': f'unknown category {category_id}'}
-        children: dict[str | None, list[Category]] = {}
-        for c in self.db.scalars(select(Category).where(Category.active.is_(True)).order_by(Category.name)):
-            children.setdefault(c.parent_id, []).append(c)
-        subtree, stack = [], [(c, 0) for c in reversed(children.get(parent, []))]
+        return {'path': self.paths.get(parent, 'top level'),
+                'tree': '\n'.join('  ' * depth + f'{c.id}: {c.name}' + (f" ({', '.join(c.synonyms)})" if c.synonyms else '')
+                                  + f' - {self._total(c.id)} products' + ('' if c.id in self.children else ' [leaf]')
+                                  + ('' if c.confirmed else ' [new, unconfirmed]')
+                                  for c, depth in self._subtree(parent) if depth < levels)}
+
+    def products(self, category_id: str) -> dict:
+        if category_id not in self.paths:
+            return {'error': f'unknown category {category_id!r}; use an id from outline'}
+        if category_id in self.children:
+            return {'error': f'{category_id} is a group: call outline({category_id!r}) and open its fitting leaves'}
+        found = self.db.scalars(select(Product).where(Product.category_id == category_id).order_by(Product.name))
+        return {'path': self.paths[category_id], 'products': [f'#{p.id} {p.name}' for p in found]}
+
+    def _subtree(self, parent: str | None) -> list[tuple[Category, int]]:
+        out, stack = [], [(c, 0) for c in reversed(self.children.get(parent, []))]
         while stack:
             c, depth = stack.pop()
-            subtree.append((c, depth))
-            stack += [(k, depth + 1) for k in reversed(children.get(c.id, []))]
-        ids = [c.id for c, _ in subtree] + ([parent] if parent else [])
-        if parent is None or sum(self.counts.get(i, 0) for i in ids) > BROWSE_LIMIT:
-            return {'path': self.paths.get(parent, 'top level'), 'note': 'one level shown; browse a subcategory',
-                    'tree': '\n'.join(self._line(c, 0, children) + f' - {self._total(c.id, children)} products'
-                                      for c in children.get(parent, []))}
-        products: dict[str, list[str]] = {}
-        for p in self.db.scalars(select(Product).where(Product.category_id.in_(ids)).order_by(Product.name)):
-            products.setdefault(p.category_id, []).append(f'#{p.id} {p.name}')
-        return {'path': self.paths[parent],
-                'tree': '\n'.join(self._line(c, depth, children)
-                                  + ('' if c.id in children else ': ' + (', '.join(products.get(c.id, [])) or '(empty)'))
-                                  for c, depth in subtree)}
+            out.append((c, depth))
+            stack += [(k, depth + 1) for k in reversed(self.children.get(c.id, []))]
+        return out
 
-    def _line(self, c: Category, depth: int, children: dict) -> str:
-        return '  ' * depth + f'{c.id}: {c.name}' + (f" ({', '.join(c.synonyms)})" if c.synonyms else '')
-
-    def _total(self, cid: str, children: dict) -> int:
-        return self.counts.get(cid, 0) + sum(self._total(k.id, children) for k in children.get(cid, []))
+    def _total(self, cid: str) -> int:
+        return self.counts.get(cid, 0) + sum(self._total(k.id) for k in self.children.get(cid, []))
 
     def similar_products(self, query: str, limit: int) -> list[Product]:
         q = normalize(query)
@@ -224,15 +229,17 @@ class Explorer:
         return self.db.scalars(select(Product).outerjoin(by_alias, by_alias.c.product_id == Product.id)
                                .where(score >= SIMILAR).order_by(score.desc(), Product.name).limit(limit)).all()
 
+    def similar_categories(self, query: str, limit: int) -> list[Category]:
+        like = f'%{query.strip()}%'
+        return self.db.scalars(select(Category).where(Category.active.is_(True), or_(
+            Category.name.ilike(like), cast(Category.synonyms, String).ilike(like),
+            func.similarity(func.lower(Category.name), normalize(query)) >= SIMILAR)).limit(limit)).all()
+
     def search(self, query: str) -> dict:
         if len(query.strip()) < 2:
             return {'error': 'query too short'}
-        like = f'%{query.strip()}%'
-        cats = self.db.scalars(select(Category).where(Category.active.is_(True), or_(
-            Category.name.ilike(like), cast(Category.synonyms, String).ilike(like),
-            func.similarity(func.lower(Category.name), normalize(query)) >= SIMILAR)).limit(10)).all()
         return {'products': [self.product_line(p) for p in self.similar_products(query, 10)],
-                'categories': [{'id': c.id, 'path': self.paths.get(c.id)} for c in cats]}
+                'categories': [{'id': c.id, 'path': self.paths.get(c.id)} for c in self.similar_categories(query, 10)]}
 
     def product_line(self, p: Product) -> str:
         return f'#{p.id} {p.name} - {self.paths.get(p.category_id, "no category")}'
@@ -266,10 +273,10 @@ def _explore(db: Session, settings: Settings, text: str, schema: dict, stats: di
 
 def _prompt(db: Session, receipt: Receipt, todo: list[ReceiptItem]) -> str:
     explorer = Explorer(db)
-    top = explorer.browse('')['tree']
+    top = explorer.outline('', levels=1)['tree']
     candidates = [f'{i}: ' + ' | '.join(explorer.product_line(p) for p in explorer.similar_products(it.raw_text, CANDIDATES))
                   for i, it in enumerate(todo)]
-    return ('Top-level categories (browse one to see its whole subtree with products):\n' + top
+    return ('Top-level categories (outline one to see its subcategories):\n' + top
             + '\n\nCandidates per line (fuzzy search, may be wrong or empty):\n' + '\n'.join(candidates)
             + f'\n\nStore: {receipt.store.name if receipt.store else "unknown"}\nLines:\n'
             + '\n'.join(f'{i}: {it.raw_text}' + (f' [{it.store_section}]' if it.store_section else '')

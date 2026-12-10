@@ -10,22 +10,21 @@ def _catalog(db):
     return kakao
 
 
-def test_browse_shows_the_whole_subtree_with_its_products(db):
+def test_outline_shows_subcategories_with_counts_but_no_products(db):
+    _catalog(db)
+    explorer = matching.Explorer(db)
+    assert 'food.dairy: Molkereiprodukte & Eier - 2 products' in explorer.outline('', levels=1)['tree']
+    dairy = explorer.outline('food.dairy')['tree']
+    assert 'food.dairy.milk_drinks: Milchgetränke & Kakao (Kakao, Drink, Actimel) - 1 products [leaf]' in dairy
+    assert '#' not in dairy and 'error' in explorer.outline('food.nope')
+
+
+def test_products_opens_one_leaf_and_sends_groups_back_to_outline(db):
     kakao = _catalog(db)
     explorer = matching.Explorer(db)
-    top = explorer.browse('')['tree']
-    assert 'food.dairy: Molkereiprodukte & Eier - 2 products' in top and '#' not in top
-    dairy = explorer.browse('food.dairy')['tree']
-    assert f'food.dairy.milk_drinks: Milchgetränke & Kakao (Kakao, Drink, Actimel): #{kakao.id} Kakao' in dairy
-    assert 'food.dairy.eggs: Eier: (empty)' in dairy
-    assert 'error' in explorer.browse('food.nope')
-
-
-def test_big_subtrees_show_one_level_only(db, monkeypatch):
-    _catalog(db)
-    monkeypatch.setattr(matching, 'BROWSE_LIMIT', 1)
-    dairy = matching.Explorer(db).browse('food.dairy')
-    assert 'food.dairy.milk: Milch (H-Milch, Frischmilch, Hafermilch) - 1 products' in dairy['tree'] and '#' not in dairy['tree']
+    assert explorer.products('food.dairy.milk_drinks')['products'] == [f'#{kakao.id} Kakao']
+    assert explorer.products('food.dairy.eggs')['products'] == []
+    assert 'is a group' in explorer.products('food.dairy')['error'] and 'error' in explorer.products('')
 
 
 def test_search_finds_products_by_name_and_learned_receipt_text(db):
@@ -36,3 +35,10 @@ def test_search_finds_products_by_name_and_learned_receipt_text(db):
     assert {c['id'] for c in explorer.search('Kakao')['categories']} == {'food.dairy.milk_drinks'}
     assert 'error' in explorer.search('x')
     assert db.query(Product).count() == 2
+
+
+def test_assistant_search_is_fuzzy_and_knows_learned_receipt_texts(db):
+    from app import assistant
+    kakao = _catalog(db)
+    found = assistant.Turn(db, {}).search('weihenst kakao')
+    assert found['products'][0] == {'id': kakao.id, 'name': 'Kakao', 'category': 'Molkereiprodukte & Eier › Milchgetränke & Kakao'}
