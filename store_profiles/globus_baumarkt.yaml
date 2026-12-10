@@ -1,0 +1,9 @@
+chain: globus_baumarkt
+display_name: Globus Baumarkt
+version: 1
+source: hand-written 2026-12-10 (names only)
+names:
+- Globus Baumarkt
+- GLOBUS BAUMARKT
+- Globus-Baumarkt
+identifiers: []

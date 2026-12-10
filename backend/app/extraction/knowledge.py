@@ -29,10 +29,10 @@ def detect_store(text: str, profiles: list[dict]):
     for prof in profiles:
         if any(i and i in text for i in prof.get('identifiers') or []):
             return prof, 'identifier'
-    for prof in profiles:
-        for name in prof.get('names') or []:
-            if re.search(r'(?<![A-Za-z])' + re.escape(name) + r'(?![A-Za-z])', text):
-                return prof, 'name'
+    matches = [(len(name), prof) for prof in profiles for name in prof.get('names') or []
+               if re.search(r'(?<![A-Za-z])' + re.escape(name) + r'(?![A-Za-z])', text)]
+    if matches:
+        return max(matches, key=lambda m: m[0])[1], 'name'      # 'Globus Baumarkt' beats 'Globus'
     return None, None
 
 

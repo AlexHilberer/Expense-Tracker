@@ -132,3 +132,10 @@ def test_amount_rows_no_line_refers_to_are_reported_above_the_total_only():
     rec = _receipt([_l('Milch', 1.19, 'B', ['R001']), _l('Spülmittel', 2.0, 'A', ['R003'])], 2.83, [])
     v = validate.run(rec, rows_)
     assert v['uncovered_rows'] == ['R002', 'R004']     # R006 (payment) comes after the total row
+
+
+def test_store_detection_prefers_the_most_specific_name():
+    profiles = [{'chain': 'globus', 'names': ['Globus'], 'identifiers': []},
+                {'chain': 'globus_baumarkt', 'names': ['Globus Baumarkt'], 'identifiers': []}]
+    assert knowledge.detect_store('Globus Baumarkt Musterstadt', profiles)[0]['chain'] == 'globus_baumarkt'
+    assert knowledge.detect_store('Globus SB-Warenhaus', profiles)[0]['chain'] == 'globus'
