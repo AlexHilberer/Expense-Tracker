@@ -1,57 +1,73 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
-import { api, eur } from '../api'
+import { api, eur, type Upload } from '../api'
+import { Avatar } from '../components/Avatar'
 import { CaptureBox } from '../components/CaptureBox'
+import { Icon } from '../components/Icon'
+import { Menu } from '../components/Menu'
+import { ProcessingQueue } from '../components/ProcessingQueue'
 import { StatusPill } from '../components/Status'
+import { toast, toastError } from '../components/Toast'
 import { flush, list, remove, subscribe, type Queued } from '../queue'
+
+const day = (iso: string) => new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+
+function UploadRow({ u, refetch }: { u: Upload; refetch: () => void }) {
+  const doc = u.documents.find(d => d.mime.startsWith('image/'))
+  const act = (p: Promise<unknown>, done: string) => void p.then(() => { toast(done, { kind: 'ok' }); refetch() }, toastError)
+  return (
+    <li className="flex items-center gap-3 py-2.5">
+      {doc ? <img src={`/api/documents/${doc.id}/thumb`} alt="" loading="lazy" className="h-12 w-9 shrink-0 rounded-md object-cover object-top" />
+           : <span className="grid h-12 w-9 shrink-0 place-items-center rounded-md bg-white/5 text-faint"><Icon name="file" /></span>}
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-sm">
+          {u.receipts.length ? u.receipts.map(r => (
+            <Link key={r.id} to="/receipts/$id" params={{ id: String(r.id) }} search={r.status === 'needs_review' ? { review: true } : {}} className="link">
+              {r.store?.name ?? 'Beleg'} · {eur(r.total)}
+            </Link>)) : <span className="text-muted">{u.status === 'failed' ? 'Nicht lesbar' : u.status === 'duplicate_file' ? 'Schon hochgeladen' : 'Wird verarbeitet'}</span>}
+        </div>
+        <div className="text-xs text-faint">{day(u.created_at)}</div>
+      </div>
+      <Avatar who={u.added_by} />
+      <StatusPill status={u.stage !== 'done' ? 'processing' : u.receipts.some(r => r.status === 'needs_review') ? 'needs_review' : u.status} compact />
+      <Menu items={[
+        { label: 'Neu erkennen', icon: 'refresh', hidden: u.stage !== 'done' || u.status === 'duplicate_file',
+          onClick: () => confirm('Neu erkennen? Korrekturen gehen verloren.') && act(api.reprocess(u.id), 'Wird neu erkannt') },
+        { label: 'Löschen', icon: 'trash', danger: true,
+          onClick: () => confirm('Upload samt Belegen löschen?') && act(api.deleteUpload(u.id), 'Gelöscht') },
+      ]} />
+    </li>
+  )
+}
 
 export function Capture() {
   const [queue, setQueue] = useState<Queued[]>([])
   useEffect(() => { const up = () => void list().then(setQueue); up(); return subscribe(up) }, [])
   const uploads = useQuery({ queryKey: ['uploads'], queryFn: api.uploads,
-                             refetchInterval: q => (q.state.data ?? []).some(u => u.status === 'queued' || u.status === 'processing') ? 2000 : 15000 })
-
+                             refetchInterval: q => (q.state.data ?? []).some(u => u.stage !== 'done') ? 2000 : 15000 })
+  const stuck = queue.filter(q => q.error)
   return (
-    <div className="space-y-4 max-w-3xl">
-      <h1 className="text-2xl md:text-3xl font-semibold tracking-tight">Uploads</h1>
-      <CaptureBox recent={0} />
-      <p className="text-xs text-muted">Langer Bon? Mehrere Fotos von oben nach unten – sie werden ein Beleg. Mehrere Bons nebeneinander auf einem Foto werden automatisch getrennt.</p>
-
+    <div className="max-w-3xl space-y-4">
+      <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Uploads</h1>
+      <CaptureBox />
+      <ProcessingQueue />
       {queue.length > 0 && (
-        <div className="card">
-          <div className="flex items-center mb-2"><h2 className="card-title mr-auto">Wartet auf Upload</h2><button className="btn-light" onClick={() => void flush()}>Jetzt erneut versuchen</button></div>
-          <ul className="text-sm space-y-1">{queue.map(q => (
-            <li key={q.id} className="flex flex-wrap items-center gap-2 [&>*]:min-w-0">
-              <span>{new Date(q.added).toLocaleString('de-DE')} · {q.files.length} Datei(en)</span>
-              {q.error && <span className="text-rose-300 text-xs">{q.error}</span>}
-              <button className="ml-auto text-xs text-rose-300" onClick={() => void remove(q.id)}>entfernen</button>
-            </li>))}
-          </ul>
-          <p className="text-xs text-muted mt-2">Uploads laufen automatisch weiter, sobald der Server erreichbar ist (App muss geöffnet sein).</p>
-        </div>
-      )}
-
+        <div className="card flex items-center gap-3 text-sm">
+          <Icon name="clock" className="text-cyan-300" />
+          <span className="flex-1">{queue.length} warten auf Upload</span>
+          <button className="btn-light gap-1" onClick={() => void flush()}><Icon name="refresh" />Erneut</button>
+        </div>)}
+      {stuck.map(q => (
+        <div key={q.id} className="warn-box flex items-center gap-3 text-sm">
+          <Icon name="error" className="text-rose-300" />
+          <span className="flex-1">Upload abgelehnt · {q.files.length} Datei(en)</span>
+          <button className="link text-xs" onClick={() => void remove(q.id)}>Entfernen</button>
+        </div>))}
       <div className="card">
-        <h2 className="card-title mb-2">Letzte Uploads</h2>
+        <h2 className="card-title mb-1">Letzte Uploads</h2>
         <ul className="divide-y divide-line">
-          {(uploads.data ?? []).map(u => (
-            <li key={u.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm [&>*]:min-w-0">
-              <span className="whitespace-nowrap text-muted">{new Date(u.created_at).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</span>
-              <StatusPill status={u.status} />
-              {u.error && <span className="text-xs text-rose-300">{u.error.slice(0, 120)}</span>}
-              <span className="flex flex-wrap gap-x-3">
-                {u.receipts.map(r => (
-                  <Link key={r.id} to="/receipts/$id" params={{ id: String(r.id) }} className="link">
-                    {r.store?.chain ?? r.store?.name ?? '?'} {eur(r.total)} <StatusPill status={r.status} />
-                  </Link>))}
-              </span>
-              <span className="ml-auto flex gap-3 whitespace-nowrap">
-                {(u.status === 'failed' || u.status === 'done') && <button className="text-xs link" onClick={() => void api.reprocess(u.id).then(() => uploads.refetch())}>neu verarbeiten</button>}
-                <button className="text-xs text-rose-300" onClick={() => confirm('Upload samt Belegen löschen?') && void api.deleteUpload(u.id).then(() => uploads.refetch())}>löschen</button>
-              </span>
-            </li>
-          ))}
+          {(uploads.data ?? []).map(u => <UploadRow key={u.id} u={u} refetch={() => void uploads.refetch()} />)}
         </ul>
       </div>
     </div>

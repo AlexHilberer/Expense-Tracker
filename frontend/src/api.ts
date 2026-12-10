@@ -22,7 +22,9 @@ export type ReceiptSummary = {
   store: Store | null; date: string | null; time: string | null; total: number | null; currency: string
   date_source: 'printed' | 'user' | 'fallback' | null; upload_date: string | null
   items: number; review_reasons: Reason[]; items_to_review: number; created_at: string; thumb: string | null
+  added_by: AddedBy | null; matching: boolean
 }
+export type AddedBy = { sub: string | null; name: string | null }
 export type ReceiptJson = Record<string, any> & { lines: any[]; receipt_adjustments: any[] }
 export type Receipt = Omit<ReceiptSummary, 'items'> & {
   payment_methods: { method: string; amount: number | null }[]; card_last4: string | null
@@ -41,7 +43,9 @@ export type Run = {
   seconds: number
 }
 export type Debug = { receipt_id: number; upload_id: number | null; status: string; verified: boolean; validation: Validation | null; review_reasons: Reason[]; documents: Doc[]; current: ReceiptJson; runs: Run[] }
-export type Upload = { id: number; status: string; error: string | null; created_at: string; documents: Doc[]; receipts: ReceiptSummary[] }
+export type Stage = 'queued' | 'ocr' | 'reading' | 'checking' | 'matching' | 'done'
+export type Upload = { id: number; status: string; stage: Stage; queue_position: number | null; error: string | null; created_at: string; added_by: AddedBy | null; documents: Doc[]; receipts: ReceiptSummary[] }
+export type ActiveUploads = { running: Upload[]; recent: { done: number; review: number; failed: number }; finished: Upload[] }
 export type Category = { id: string; name: string; parent_id: string | null; path: string; synonyms: string[]; is_leaf: boolean }
 export type ProductRow = { id: number; name: string; category_id: string | null; category_path: string | null; base_unit: string | null; confirmed: boolean; purchases: number; last_bought: string | null; spent: number }
 export type ProductDetail = {
@@ -98,6 +102,7 @@ export const api = {
   me,
   logout: () => req<{ ok: boolean }>('POST', '/auth/logout'),
   uploads: () => req<Upload[]>('GET', '/api/uploads'),
+  activeUploads: () => req<ActiveUploads>('GET', '/api/uploads/active'),
   upload: (files: File[]) => { const f = new FormData(); files.forEach(x => f.append('files', x, x.name)); return req<Upload>('POST', '/api/uploads', f) },
   reprocess: (id: number) => req<Upload>('POST', `/api/uploads/${id}/reprocess`),
   deleteUpload: (id: number) => req('DELETE', `/api/uploads/${id}`),

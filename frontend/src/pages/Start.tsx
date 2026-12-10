@@ -4,6 +4,7 @@ import { Link } from '@tanstack/react-router'
 import { useMemo } from 'react'
 import { api, eur } from '../api'
 import { CaptureBox } from '../components/CaptureBox'
+import { ProcessingQueue } from '../components/ProcessingQueue'
 import { Icon } from '../components/Icon'
 import { Delta } from '../components/Kpi'
 import { elapsedDays, label, parseIso, periodOf, range, shift } from '../period'
@@ -26,6 +27,7 @@ export function Start() {
   return (
     <div className="mx-auto max-w-5xl space-y-4">
       <CaptureBox />
+      <ProcessingQueue />
 
       {toCheck.length > 0 && (
         <Link to="/receipts/$id" params={{ id: String(toCheck[0].id) }} search={{ review: true }}
