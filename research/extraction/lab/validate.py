@@ -1,8 +1,6 @@
 """Plausibility checks on an extracted receipt. They decide between auto-accept, second opinion and review.
 
-Layered on purpose: the sum check alone is NOT enough - on a real photo the LLM
-misread two prices whose errors cancelled out exactly (0,50->2,50 and 8,45->6,45) and the sum still matched.
-The per-VAT-rate check and the OCR cross-check catch that.
+Beyond the sum, the per-VAT-rate check and the OCR cross-check catch misread prices whose errors cancel out.
 """
 import re
 
