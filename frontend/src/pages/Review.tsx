@@ -6,6 +6,7 @@ import { Icon } from '../components/Icon'
 import { Menu } from '../components/Menu'
 import { reasonIcon, reasonText } from '../components/Status'
 import { toast, toastError } from '../components/Toast'
+import { UploadDownloads, UploadError } from '../components/UploadFiles'
 
 export type ReviewSearch = { finished?: boolean }
 
@@ -57,8 +58,22 @@ export function Review() {
         <div className="card">
           <h2 className="card-title mb-1 flex items-center gap-2"><Icon name="error" className="text-rose-300" />Nicht lesbar</h2>
           <ul className="divide-y divide-line text-sm">{d.uploads.map(u => (
-            <li key={u.id} className="flex items-center gap-3 py-2">
-              <span className="min-w-0 flex-1 break-words">{u.documents.map(x => x.filename).join(', ')}</span>
+            <li key={u.id} className="flex items-center gap-3 py-2.5">
+              {u.documents[0] && (
+                <a href={u.documents[0].url} target="_blank" rel="noreferrer" className="shrink-0" aria-label="Datei ansehen">
+                  <img src={`/api/documents/${u.documents[0].id}/thumb`} alt="" loading="lazy"
+                       onError={e => { e.currentTarget.style.visibility = 'hidden' }}
+                       className="h-12 w-9 rounded-md bg-white/5 object-cover object-top" />
+                </a>)}
+              <div className="min-w-0 flex-1">
+                <div className="[overflow-wrap:anywhere]">{u.documents.map(x => x.filename).join(', ')}</div>
+                <div className="flex flex-wrap items-center gap-x-2 text-xs text-faint">
+                  {new Date(u.created_at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                  <UploadError u={u} />
+                </div>
+              </div>
+              <Avatar who={u.added_by} />
+              <UploadDownloads u={u} />
               <Menu items={[
                 { label: 'Neu erkennen', icon: 'refresh', hidden: u.status !== 'failed', onClick: () => act(api.reprocess(u.id), 'Wird neu erkannt') },
                 { label: 'Verwerfen', icon: 'trash', danger: true, onClick: () => confirm('Upload verwerfen?') && act(api.deleteUpload(u.id), 'Verworfen') },

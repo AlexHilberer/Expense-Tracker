@@ -12,7 +12,7 @@ export function Hint({ text, label = 'Info' }: { text: string; label?: string })
       </button>
       {open && (
         <span role="note" onClick={() => setOpen(false)}
-              className="absolute left-1/2 top-7 z-30 w-60 -translate-x-1/2 rounded-xl border border-line bg-surface-2 p-3 text-xs font-normal normal-case tracking-normal text-ink shadow-xl shadow-black/40">
+              className="absolute left-1/2 top-7 z-30 w-60 -translate-x-1/2 rounded-xl border border-line bg-surface-2 p-3 text-xs font-normal normal-case [overflow-wrap:anywhere] tracking-normal text-ink shadow-xl shadow-black/40">
           {text}
         </span>)}
     </span>
