@@ -33,3 +33,14 @@ def test_demo_data_feeds_all_stats_consistently(client, db):
 
 def test_timeseries_rejects_unknown_granularity(client):
     assert client.get('/api/stats/timeseries', params={'granularity': 'hour'}).status_code == 422
+
+
+def test_timeseries_splits_by_the_chosen_categories_only(client, db):
+    demo.generate(db, weeks=6, today=TODAY)
+    produce = {c['id']: c['total'] for c in client.get('/api/stats/categories', params={**RANGE, 'parent': 'food.produce'}).json()}
+    rows = client.get('/api/stats/timeseries', params={**RANGE, 'by': 'category',
+                                                        'categories': ['food.produce', 'food.produce.fruit']}).json()
+    assert {r['key'] for r in rows} == {'food.produce', 'food.produce.fruit'}
+    assert _sum(r for r in rows if r['key'] == 'food.produce.fruit') == produce['food.produce.fruit']
+    assert _sum(rows) == round(sum(produce.values()), 2)
+    demo.clear(db)

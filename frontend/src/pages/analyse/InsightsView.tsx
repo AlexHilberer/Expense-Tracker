@@ -6,7 +6,7 @@ import { api, eur, fmtDate, type PriceMove } from '../../api'
 import { Hint } from '../../components/Hint'
 import { Chart, SERIES } from '../../components/Chart'
 import { Kpi } from '../../components/Kpi'
-import { iso, parseIso, periodOf, range, WEEKDAYS } from '../../period'
+import { defaultRange, iso, parseIso, periodOf, range, WEEKDAYS } from '../../period'
 
 const WEEKDAY_NAMES = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag']
 const UNIT: Record<string, string> = { kg: 'kg', l: 'l', pcs: 'Stk' }
@@ -40,11 +40,11 @@ export function InsightsView() {
   const s = useSearch({ from: '/analyse' })
   const navigate = useNavigate({ from: '/analyse' })
   const today = parseIso(undefined)
-  const from = s.from ?? iso(new Date(today.getFullYear(), today.getMonth() - 2, 1)), to = s.to ?? iso(today)
+  const from = s.from ?? defaultRange(today).date_from, to = s.to ?? iso(today)
   const q = useQuery({ queryKey: ['insights', from, to], queryFn: () => api.insights({ date_from: from, date_to: to }) })
   const d = q.data
   const quick = [
-    ['30 Tage', { date_from: iso(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29)), date_to: iso(today) }],
+    ['Seit Vormonat', defaultRange(today)], ['30 Tage', { date_from: iso(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29)), date_to: iso(today) }],
     ['3 Monate', { date_from: iso(new Date(today.getFullYear(), today.getMonth() - 2, 1)), date_to: iso(today) }],
     ['6 Monate', { date_from: iso(new Date(today.getFullYear(), today.getMonth() - 5, 1)), date_to: iso(today) }],
     ['Jahr', range(periodOf('year', today))],

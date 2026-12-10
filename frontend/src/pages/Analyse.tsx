@@ -8,6 +8,8 @@ export type AnalyseSearch = {
   view?: 'period' | 'range' | 'insights'
   p?: PeriodKind; d?: string; cat?: string; sel?: string                        // period view
   from?: string; to?: string; g?: 'day' | 'week' | 'month'; by?: 'category' | 'store'   // free range view
+  cats?: string                                                                       // free range: chosen categories ('-' = none)
+  pcat?: string; pids?: string                                                        // insights: price history selection
 }
 
 export function Analyse() {

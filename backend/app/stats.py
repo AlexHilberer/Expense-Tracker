@@ -3,7 +3,7 @@ from collections import defaultdict
 from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, literal, or_, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -39,6 +39,17 @@ def _group_key(cats: dict, parent: str | None, cid: str | None, item_type: str) 
     while cid and cats.get(cid) and cats[cid].parent_id != parent:
         cid = cats[cid].parent_id
     return cid if cid and cats.get(cid) else None
+
+
+def _selected_key(cats: dict, selected: set[str], cid: str | None, item_type: str) -> str | None:
+    """The deepest selected node at or above a line's category (None: not selected)."""
+    if item_type in ('deposit', 'deposit_return'):
+        return '_deposit' if '_deposit' in selected else None
+    if cid is None:
+        return '_unmatched' if '_unmatched' in selected else None
+    while cid and cid not in selected:
+        cid = cats[cid].parent_id if cats.get(cid) else None
+    return cid
 
 
 def _store_name(s: Store | None) -> str:
@@ -117,8 +128,9 @@ def category_items(category_id: str | None = None, date_from: date | None = None
 @router.get('/timeseries')
 def timeseries(date_from: date | None = None, date_to: date | None = None,
                granularity: Literal['day', 'week', 'month'] = 'day',
-               by: Literal['none', 'category', 'store'] = 'none', db: Session = Depends(get_db)):
-    """Spending per time bucket (bucket = first day), optionally split by top-level category or store."""
+               by: Literal['none', 'category', 'store'] = 'none', categories: list[str] = Query([]),
+               db: Session = Depends(get_db)):
+    """Spending per time bucket (bucket = first day), split by top-level or the chosen categories, or by store."""
     bucket = func.date_trunc(granularity, Receipt.purchase_date).label('bucket')
     if by == 'category':
         cats = {c.id: c for c in db.scalars(select(Category))}
@@ -129,7 +141,8 @@ def timeseries(date_from: date | None = None, date_to: date | None = None,
             .group_by(bucket, Product.category_id, ReceiptItem.type), date_from, date_to)).all()
         sums = defaultdict(float)
         for b, cid, typ, total in rows:
-            if key := _group_key(cats, None, cid, typ):
+            key = _selected_key(cats, set(categories), cid, typ) if categories else _group_key(cats, None, cid, typ)
+            if key:
                 sums[(b, key)] += float(total or 0)
         names = {k: SPECIAL.get(k) or cats[k].name for _, k in sums}
     else:

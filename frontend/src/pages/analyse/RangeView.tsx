@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { useMemo } from 'react'
-import { api, eur, eur0, type TsRow } from '../../api'
+import { useMemo, useState } from 'react'
+import { api, eur, eur0, SPECIAL_KEYS, type Category, type TsRow } from '../../api'
+import { CategoryChecklist } from '../../components/CategoryChecklist'
 import { Chart, GHOST, SERIES } from '../../components/Chart'
+import { Icon } from '../../components/Icon'
 import { ExportMenu } from '../../components/ExportMenu'
-import { iso, isoWeek, monthName, parseIso, periodOf, range } from '../../period'
+import { defaultRange, iso, isoWeek, monthName, parseIso, periodOf, range } from '../../period'
 
 import type { AnalyseSearch } from '../Analyse'
 
@@ -19,29 +21,48 @@ function bucketLabel(b: string, g: AnalyseSearch['g']) {
   return `${d.getDate()}.${d.getMonth() + 1}.`
 }
 
-/** Colour per entity from its all-time rank, so a different date range never repaints a series. */
-function useColors(by: 'category' | 'store') {
-  const all = useQuery({ queryKey: ['ts-all', by], queryFn: () => api.timeseries({ granularity: 'month', by }), staleTime: 60000 })
+/** Categories in tree order (depth first), so colours follow the tree and never the amounts. */
+function treeOrder(categories: Category[]) {
+  const out: string[] = []
+  const walk = (parent: string | null) => categories.filter(c => c.parent_id === parent)
+    .sort((a, b) => a.name.localeCompare(b.name, 'de')).forEach(c => { out.push(c.id); walk(c.id) })
+  walk(null)
+  return [...out, ...SPECIAL_KEYS.map(([k]) => k)]
+}
+
+/** Colour per entity: chosen categories in tree order, else the all-time rank, so a new date range never repaints a series. */
+function useColors(by: 'category' | 'store', chosen: string[] | null) {
+  const all = useQuery({ queryKey: ['ts-all', by], queryFn: () => api.timeseries({ granularity: 'month', by }), staleTime: 60000, enabled: !chosen })
   return useMemo(() => {
     const sums = new Map<string, number>()
     for (const r of all.data ?? []) sums.set(r.key, (sums.get(r.key) ?? 0) + r.total)
-    const top = [...sums].sort((a, b) => b[1] - a[1]).slice(0, SERIES.length - 1).map(([k]) => k)
-    return new Map(top.map((k, i) => [k, SERIES[i]]))
-  }, [all.data])
+    const top = chosen ?? [...sums].sort((a, b) => b[1] - a[1]).map(([k]) => k)
+    return new Map(top.slice(0, SERIES.length - 1).map((k, i) => [k, SERIES[i]]))
+  }, [all.data, chosen])
 }
 
 export function RangeView() {
   const s = useSearch({ from: '/analyse' })
   const navigate = useNavigate({ from: '/analyse' })
   const today = parseIso(undefined)
-  const from = s.from ?? iso(new Date(today.getFullYear(), today.getMonth() - 2, 1)), to = s.to ?? iso(today)
+  const from = s.from ?? defaultRange(today).date_from, to = s.to ?? iso(today)
   const g = s.g ?? 'week', by = s.by ?? 'category'
   const set = (patch: Partial<AnalyseSearch>) => navigate({ search: x => ({ ...x, ...patch }), replace: true })
-  const q = useQuery({ queryKey: ['ts', g, by, from, to], queryFn: () => api.timeseries({ granularity: g, by, date_from: from, date_to: to }) })
-  const colors = useColors(by)
+  const [picking, setPicking] = useState(false)
+  const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories, staleTime: 60000 })
+  const order = useMemo(() => treeOrder(cats.data ?? []), [cats.data])
+  const chosen = useMemo(() => {
+    if (by !== 'category' || s.cats === undefined) return null
+    const raw = new Set(s.cats.split(','))
+    return order.filter(k => raw.has(k))
+  }, [by, s.cats, order])
+  const shown = new Set(chosen ?? [...(cats.data ?? []).filter(c => !c.parent_id).map(c => c.id), ...SPECIAL_KEYS.map(([k]) => k)])
+  const q = useQuery({ queryKey: ['ts', g, by, from, to, chosen], enabled: !chosen || chosen.length > 0,
+                       queryFn: () => api.timeseries({ granularity: g, by, date_from: from, date_to: to, categories: chosen ?? undefined }) })
+  const colors = useColors(by, chosen)
 
   const { buckets, groups, keys } = useMemo(() => {
-    const rows: TsRow[] = q.data ?? []
+    const rows: TsRow[] = chosen && !chosen.length ? [] : q.data ?? []
     const buckets = [...new Set(rows.map(r => r.bucket))].sort()
     const keys = new Map<string, { name: string; total: number; cells: Map<string, number> }>()
     for (const r of rows) {
@@ -60,28 +81,30 @@ export function RangeView() {
     }
     if (groups.has(OTHER)) { const o = groups.get(OTHER)!; groups.delete(OTHER); groups.set(OTHER, o) }
     return { buckets, groups, keys: [...keys].sort((a, b) => b[1].total - a[1].total) }
-  }, [q.data, colors])
+  }, [q.data, colors, chosen])
 
   const total = keys.reduce((a, [, k]) => a + k.total, 0)
   const quick = [
-    ['Diese Woche', range(periodOf('week', today)), 'day'], ['Dieser Monat', range(periodOf('month', today)), 'day'],
+    ['Seit Vormonat', defaultRange(today), 'week'], ['Diese Woche', range(periodOf('week', today)), 'day'], ['Dieser Monat', range(periodOf('month', today)), 'day'],
     ['Letzte 3 Monate', { date_from: iso(new Date(today.getFullYear(), today.getMonth() - 2, 1)), date_to: iso(today) }, 'week'],
     ['Jahr', range(periodOf('year', today)), 'month'],
   ] as const
 
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
+      <header className="flex flex-wrap items-end gap-4">
+        <div className="mr-auto">
           <h2 className="text-xl font-semibold tracking-tight">Freier Zeitraum</h2>
           <p className="text-sm text-muted">{bucketLabel(from, 'day')}{parseIso(from).getFullYear()} – {bucketLabel(to, 'day')}{parseIso(to).getFullYear()} · {eur(total)}</p>
         </div>
-        <ExportMenu range={{ date_from: from, date_to: to }} />
-        <div className="-mx-1 flex max-w-full gap-2 overflow-x-auto px-1 pb-1">
-          {quick.map(([l, r, gr]) => (
-            <button key={l} className="btn-light shrink-0 whitespace-nowrap aria-pressed:border-violet-400/50 aria-pressed:bg-violet-500/20" aria-pressed={from === r.date_from && to === r.date_to}
-                    onClick={() => set({ from: r.date_from, to: r.date_to, g: gr })}>{l}</button>
-          ))}
+        <div className="flex min-w-0 max-w-full items-end gap-2">
+          <div className="-mx-1 flex min-w-0 gap-2 overflow-x-auto px-1 pb-1">
+            {quick.map(([l, r, gr]) => (
+              <button key={l} className="btn-light shrink-0 whitespace-nowrap aria-pressed:border-violet-400/50 aria-pressed:bg-violet-500/20" aria-pressed={from === r.date_from && to === r.date_to}
+                      onClick={() => set({ from: r.date_from, to: r.date_to, g: gr })}>{l}</button>
+            ))}
+          </div>
+          <div className="shrink-0 pb-1"><ExportMenu range={{ date_from: from, date_to: to }} /></div>
         </div>
       </header>
 
@@ -90,6 +113,19 @@ export function RangeView() {
         <label className="flex items-center gap-2 text-sm text-muted">Bis <input type="date" className="input" value={to} min={from} onChange={e => e.target.value && set({ to: e.target.value })} /></label>
         <div className="seg">{GRAN.map(([k, l]) => <button key={k} aria-pressed={g === k} onClick={() => set({ g: k })}>{l}</button>)}</div>
         <div className="seg">{BY.map(([k, l]) => <button key={k} aria-pressed={by === k} onClick={() => set({ by: k })}>{l}</button>)}</div>
+        {by === 'category' && (
+          <button className="btn-light" aria-expanded={picking} onClick={() => setPicking(p => !p)}>
+            <Icon name="filter" />{chosen ? `${chosen.length} gewählt` : 'Alle Kategorien'}<Icon name={picking ? 'expand' : 'right'} />
+          </button>)}
+        {by === 'category' && picking && (
+          <div className="w-full space-y-2">
+            <div className="flex flex-wrap gap-2 text-sm">
+              <button className="link" onClick={() => set({ cats: undefined })}>Alle Oberkategorien</button>
+              <button className="link" onClick={() => set({ cats: '-' })}>Keine</button>
+            </div>
+            <CategoryChecklist categories={cats.data ?? []} selected={shown}
+                               onChange={next => set({ cats: next.size ? order.filter(k => next.has(k)).join(',') : '-' })} />
+          </div>)}
       </div>
 
       <div className="card">
@@ -120,7 +156,7 @@ export function RangeView() {
                 {buckets.map(b => <td key={b} className="text-right text-muted">{k.cells.get(b) ? eur(k.cells.get(b)) : '·'}</td>)}
               </tr>
             ))}
-            {!keys.length && <tr><td colSpan={3} className="py-8 text-center text-muted">{q.isLoading ? 'Lädt…' : 'Keine Ausgaben in diesem Zeitraum.'}</td></tr>}
+            {!keys.length && <tr><td colSpan={3} className="py-8 text-center text-muted">{chosen && !chosen.length ? 'Keine Kategorie gewählt.' : q.isLoading ? 'Lädt…' : 'Keine Ausgaben in diesem Zeitraum.'}</td></tr>}
           </tbody>
         </table>
       </div>

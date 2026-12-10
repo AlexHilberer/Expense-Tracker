@@ -50,6 +50,8 @@ export type ActiveUploads = { running: Upload[]; recent: { done: number; review:
 export type AssistantContext = { item_id?: number; product_id?: number; category_id?: string }
 export type Proposal = { type: 'create_category' | 'assign_item' | 'edit_product' | 'rename_category'; label: string } & Record<string, unknown>
 export type AssistantReply = { reply: string; proposals: Proposal[]; usage: { rounds: number; tools: string[] } }
+/** Pseudo categories of the stats endpoints (lines without a real category). */
+export const SPECIAL_KEYS: [string, string][] = [['_deposit', 'Pfand (Saldo)'], ['_unmatched', 'Noch nicht zugeordnet']]
 export type Category = { id: string; name: string; parent_id: string | null; path: string; synonyms: string[]; is_leaf: boolean; source: 'yaml' | 'user' | 'llm' | 'assistant'; confirmed: boolean }
 export type ProductRow = { id: number; name: string; category_id: string | null; category_path: string | null; base_unit: string | null; confirmed: boolean; purchases: number; last_bought: string | null; spent: number }
 export type ProductDetail = {
@@ -86,9 +88,10 @@ async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
   return res.json()
 }
 
-const qs = (p: Record<string, string | number | undefined | null>) => {
+const qs = (p: Record<string, string | number | (string | number)[] | undefined | null>) => {
   const s = new URLSearchParams()
-  Object.entries(p).forEach(([k, v]) => v !== undefined && v !== null && v !== '' && s.set(k, String(v)))
+  Object.entries(p).forEach(([k, v]) => Array.isArray(v) ? v.forEach(x => s.append(k, String(x)))
+    : v !== undefined && v !== null && v !== '' && s.set(k, String(v)))
   const t = s.toString()
   return t ? `?${t}` : ''
 }
@@ -144,7 +147,7 @@ export const api = {
   catStats: (p: { parent?: string; date_from?: string; date_to?: string }) => req<CatStat[]>('GET', `/api/stats/categories${qs(p)}`),
   catItems: (p: { category_id?: string; limit?: number } & Range) => req<TopProduct[]>('GET', `/api/stats/category-items${qs(p)}`),
   insights: (p: Range) => req<Insights>('GET', `/api/stats/insights${qs(p)}`),
-  timeseries: (p: { granularity?: 'day' | 'week' | 'month'; by?: 'none' | 'category' | 'store' } & Range) => req<TsRow[]>('GET', `/api/stats/timeseries${qs(p)}`),
+  timeseries: (p: { granularity?: 'day' | 'week' | 'month'; by?: 'none' | 'category' | 'store'; categories?: string[] } & Range) => req<TsRow[]>('GET', `/api/stats/timeseries${qs(p)}`),
 }
 
 export const eur = (v: number | null | undefined, cur = 'EUR') =>

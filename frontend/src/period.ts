@@ -68,3 +68,8 @@ export function comparison(p: Period, today = parseIso(undefined)): Period {
   return { ...prev, to: cut }
 }
 export const PREV_LABEL: Record<PeriodKind, string> = { week: 'Vorwoche', month: 'Vormonat', year: 'Vorjahr' }
+
+/** Start of the previous month to today: the default of the free range and insights views. */
+export function defaultRange(today: Date) {
+  return { date_from: iso(new Date(today.getFullYear(), today.getMonth() - 1, 1)), date_to: iso(today) }
+}
