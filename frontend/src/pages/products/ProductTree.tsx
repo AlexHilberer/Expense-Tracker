@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react'
 import { api, eur, fmtDate, type Category, type ProductRow } from '../../api'
 import { Hint } from '../../components/Hint'
 import { Icon } from '../../components/Icon'
+import { CategoryPicker } from '../../components/CategoryPicker'
 import { Menu } from '../../components/Menu'
 import { toast, toastError } from '../../components/Toast'
 
@@ -127,17 +128,13 @@ function ProductEditor({ product, categoryId, categories, allNames, onDone, onSa
     },
     onError: toastError,
   })
-  const options = useMemo(() => categories.filter(c => c.is_leaf).sort((a, b) => a.path.localeCompare(b.path)), [categories])
   const mergesInto = product && name.trim().toLowerCase() !== product.name.toLowerCase() && allNames.some(n => n.toLowerCase() === name.trim().toLowerCase())
   return (
     <form className="my-1 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-white/5 p-2 text-sm"
           onSubmit={e => { e.preventDefault(); if (name.trim() && cat) save.mutate() }}>
       <input className="input min-w-0 flex-1" aria-label="Produktname" placeholder="Produktname" list="product-names" value={name} autoFocus
              onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') onDone() }} />
-      <select className="input max-w-full" aria-label="Kategorie" value={cat} onChange={e => setCat(e.target.value)}>
-        {!cat && <option value="">– Kategorie wählen –</option>}
-        {options.map(c => <option key={c.id} value={c.id}>{c.path}</option>)}
-      </select>
+      <CategoryPicker categories={categories} value={cat} onChange={setCat} />
       <button className="btn" disabled={!name.trim() || !cat || save.isPending}>{product ? (mergesInto ? 'Zusammenführen' : 'Speichern') : 'Anlegen'}</button>
       <button type="button" className="btn-light" onClick={onDone}>Abbrechen</button>
       {product && (mergesInto
