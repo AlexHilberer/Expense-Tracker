@@ -18,9 +18,6 @@ data/
 !docs/screenshots/*.png
 frontend/e2e/screenshots/
 
-# Extraction lab: API cache and results contain receipt data
-research/extraction/.cache/
-research/extraction/results/
 
 # Build and tooling artifacts
 __pycache__/
@@ -30,6 +27,7 @@ frontend/dist/
 *.egg-info/
 .pytest_cache/
 
-# internal notes (local only)
+# internal notes and the extraction lab (local only)
 CLAUDE.md
 SYSTEM_SKETCH.md
+research/

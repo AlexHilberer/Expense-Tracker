@@ -23,8 +23,9 @@ price history per product.
 - **Review workspace:** the receipt image with highlighted rows next to editable lines, re-checked live while
   editing. Lines without a confident match, missing dates and possible duplicates are flagged.
 - **Duplicates:** detected from fiscal (TSE) data, store, date and total, or identical lines, across all users.
-- **Products and categories:** each line is matched to a generic product in a category tree. Confirmed matches
-  become aliases, so recurring items are filed without an LLM call. Pack sizes and weights give a price per
+- **Products and categories:** each line is matched to a generic product in a category tree. The LLM explores
+  the catalog with tools (fuzzy search, browse a subtree) instead of receiving all of it, so the prompt stays
+  small as the catalog grows. Confirmed matches become aliases, so recurring items are filed without an LLM call. Pack sizes and weights give a price per
   kg, litre or piece.
 - **Catalog assistant:** a chat that reads the catalog and proposes changes (new category, move or rename a
   product, reassign a line). Nothing is written until the proposals are applied.
@@ -80,7 +81,7 @@ flowchart LR
     C -- fail --> S[Second opinion<br/>from the image] --> C2{Checks}
     C -- ok --> M
     C2 --> M[Market + duplicates]
-    M --> P[Product matching<br/>aliases, then LLM]
+    M --> P[Product matching<br/>aliases, then LLM<br/>exploring the catalog]
     P --> D{Open points?}
     D -- no --> DONE[Dashboard]
     D -- yes --> REV[Review] --> DONE
@@ -164,9 +165,6 @@ cd frontend && npm install && npm run dev              # UI on :5173, proxies /a
 | Re-run matching | `python -m app.cli rematch` |
 | Re-file products after taxonomy edits | `python -m app.cli recategorize` |
 
-The extraction lab in `research/extraction/` runs extraction paths on sample files, simulates phone photos and
-scores results against hand-verified golden files (`python3 -m lab --help`).
-
 ## Deployment
 
 `docker compose up -d --build` runs the app container against an external PostgreSQL given by `DATABASE_URL`.
@@ -188,7 +186,6 @@ frontend/
   e2e/                smoke test and screenshot script
 taxonomy/             base category tree
 store_profiles/       per-chain names, identifiers and layout notes
-research/extraction/  extraction lab
 docs/screenshots/     README images (generated from demo data)
 ```
 
