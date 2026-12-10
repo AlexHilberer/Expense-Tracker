@@ -177,13 +177,14 @@ if (reviewPhoto) await visit(`/receipts/${reviewPhoto.id}?review=true`, 'assista
   mobile: true,
   check: async p => {                                           // model answers are mocked: no LLM call, no write
     const proposals = [{ type: 'create_category', id: 'x', parent_id: 'food', name: 'Testkategorie', synonyms: [], label: 'Neue Kategorie „Testkategorie“ in Lebensmittel mit einem sehr langen Pfadnamen' },
-                       { type: 'assign_item', item_id: 1, product_name: 'Test', category_id: 'x', label: 'Zeile → „Test“ in Testkategorie' }]
+                       { type: 'assign_item', item_id: 1, product_name: 'Test', category_id: 'x', label: 'Nur diese Zeile → neues Produkt „Test“ in Testkategorie' }]
     await p.route('**/api/assistant', r => r.fulfill({ json: { reply: 'Passt so.', proposals, usage: { rounds: 1, tools: [] } } }))
     let applied = false                                         // after apply the receipt comes back with a new product
     await p.route('**/api/assistant/apply', r => { applied = true; r.fulfill({ json: { applied: [] } }) })
     await p.route(`**/api/receipts/${reviewPhoto.id}`, async r => {
       const j = await (await r.fetch()).json()
-      if (applied) j.items.find(i => i.type === 'product').product = { id: 999999, name: 'Assistentenprodukt', category_id: 'food.dairy.milk', category_path: 'Milch' }
+      const it = j.items.find(i => i.type === 'product')               // same id and category, new name = a rename
+      if (applied) it.product = { ...it.product, name: 'Assistentenprodukt' }
       await r.fulfill({ json: j })
     })
     await p.locator('li button[data-line]').first().click()

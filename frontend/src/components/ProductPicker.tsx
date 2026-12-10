@@ -8,7 +8,7 @@ import { Icon } from './Icon'
 // Assign a generic product + category to a receipt line. Saved as a user alias (confidence 1.0).
 // Keyed by the saved product, so a change from elsewhere (assistant, refetch) resets the form.
 export function ProductPicker({ item, onDone }: { item: Item; onDone?: () => void }) {
-  return <Picker key={`${item.product?.id}:${item.product?.category_id}`} item={item} onDone={onDone} />
+  return <Picker key={`${item.product?.id}:${item.product?.name}:${item.product?.category_id}`} item={item} onDone={onDone} />
 }
 
 function Picker({ item, onDone }: { item: Item; onDone?: () => void }) {

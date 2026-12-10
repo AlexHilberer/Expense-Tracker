@@ -42,9 +42,14 @@ Arbeitsweise:
 - Änderungen machst du NUR über die Vorschlags-Werkzeuge (propose_*). Sie ändern nichts sofort; der Nutzer sieht sie
   als Karten und übernimmt sie mit einem Tipp. Spätere Vorschläge dürfen die ID einer vorgeschlagenen neuen Kategorie
   verwenden. Ein Werkzeug-Fehler sagt dir, was falsch war: korrigiere und versuche es erneut.
-- Sagt der Nutzer, was ein Artikel wirklich ist (z. B. 'das ist Kürbispüree, kein Babybrei'), übernimm das, finde
-  oder schaffe die passende Kategorie und schlage die Zuordnung vor (bei einer Bon-Zeile propose_assign_item,
-  bei einem Produkt propose_edit_product).
+- Sagt der Nutzer, was ein Artikel wirklich ist oder wie ein Produkt heißen soll, entscheide zuerst:
+  a) Das PRODUKT heißt falsch (falscher oder ungenauer Name, z. B. 'Babybrei' ist eigentlich 'Kürbispüree', 'nenn es
+     X') -> propose_edit_product mit dem neuen Namen (und ggf. neuer Kategorie) für das aktuelle Produkt. Das
+     benennt es für alle seine Käufe um. Das ist der Normalfall, wenn alle Käufe des Produkts dasselbe sind (siehe
+     Kontext: Käufe und Bon-Texte des Produkts).
+  b) Nur DIESE Bon-Zeile gehört zu einem anderen Produkt (falsch zugeordnet, das Produkt selbst ist richtig benannt)
+     -> propose_assign_item mit dem richtigen (bestehenden oder neuen) Produkt.
+  Im Zweifel a). Gibt es den neuen Namen schon als Produkt, führt a) beide zusammen: sag das dazu.
 - Ist etwas unklar, frag kurz nach. Antworte kurz, freundlich und auf Deutsch, als reiner Text ohne Markdown und ohne IDs."""
 
 
@@ -101,14 +106,21 @@ def context_text(db: Session, context: dict) -> str:
     if (iid := context.get('item_id')) and (item := _item(db, iid)):
         r = item.receipt
         p = item.product
-        return (f'Kontext: Bon-Zeile item_id={item.id} "{item.raw_text}" · {r.store.name if r.store else "Markt unbekannt"}'
-                f' · {r.purchase_date or "ohne Datum"} · {item.paid_total} €'
-                + (f' · aktuell: Produkt #{p.id} "{p.name}" in {paths.get(p.category_id, "ohne Kategorie")}' if p else ' · noch kein Produkt'))
+        line = (f'Kontext: Bon-Zeile item_id={item.id} "{item.raw_text}" · {r.store.name if r.store else "Markt unbekannt"}'
+                f' · {r.purchase_date or "ohne Datum"} · {item.paid_total} €')
+        return line + (f'\nAktuelles Produkt der Zeile: {_product_text(db, p, paths)}' if p else ' · noch kein Produkt')
     if (pid := context.get('product_id')) and (p := db.get(Product, pid)):
-        return f'Kontext: Produkt product_id={p.id} "{p.name}" in {paths.get(p.category_id, "ohne Kategorie")}'
+        return f'Kontext: {_product_text(db, p, paths)}'
     if (cid := context.get('category_id')) and cid in paths:
         return f'Kontext: der Nutzer schaut gerade auf die Kategorie {cid}: {paths[cid]}'
     return 'Kontext: keiner (allgemeine Katalogfrage)'
+
+
+def _product_text(db: Session, p: Product, paths: dict) -> str:
+    purchases = db.scalar(select(func.count(ReceiptItem.id)).where(ReceiptItem.product_id == p.id))
+    texts = db.scalars(select(ReceiptItem.raw_text).where(ReceiptItem.product_id == p.id).distinct().limit(8)).all()
+    return (f'product_id={p.id} "{p.name}" in {paths.get(p.category_id, "ohne Kategorie")} · {purchases} Käufe'
+            f' · Bon-Texte: {"; ".join(texts) or "keine"}')
 
 
 # ---------------------------------------------------------------- tools
@@ -214,9 +226,9 @@ class Turn:
             raise ToolError('Produktname leer oder zu lang')
         path = self.leaf(category_id)
         existing = self.db.scalar(select(Product).where(func.lower(Product.name) == name.lower()))
-        note = ' (bestehendes Produkt)' if existing else ''
+        what = f'bestehendes Produkt „{existing.name}“' if existing else f'neues Produkt „{name}“'
         return self._propose({'type': 'assign_item', 'item_id': item_id, 'product_name': name, 'category_id': category_id},
-                             f'Zeile → „{name}“{note} in {path}')
+                             f'Nur diese Zeile → {what} in {path}')
 
     def propose_edit_product(self, product_id: int, name: str | None, category_id: str | None):
         p = self.db.get(Product, product_id)
@@ -230,9 +242,12 @@ class Turn:
             other = self.db.scalar(select(Product).where(func.lower(Product.name) == name.lower(), Product.id != p.id))
             parts.append(f'mit „{other.name}“ zusammenführen' if other else f'umbenennen in „{name}“')
         if category_id:
-            parts.append(f'nach {self.leaf(category_id)}')
+            parts.append(f'verschieben nach {self.leaf(category_id)}')
+        if not parts:
+            raise ToolError('nichts zu ändern: Name und Kategorie sind schon so')
+        n = self.db.scalar(select(func.count(ReceiptItem.id)).where(ReceiptItem.product_id == p.id))
         return self._propose({'type': 'edit_product', 'product_id': product_id, 'name': name, 'category_id': category_id},
-                             f'„{p.name}“: ' + ', '.join(parts))
+                             f'Produkt „{p.name}“ {" und ".join(parts)} (alle {n} Käufe)')
 
     def propose_rename_category(self, category_id: str, name: str):
         c = self.db.get(Category, category_id)

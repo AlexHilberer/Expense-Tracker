@@ -40,7 +40,7 @@ def item(client, fakes):
     up = _upload(client, _jpeg(41))
     worker.drain()
     rid = client.get(f"/api/uploads/{up['id']}").json()['receipts'][0]['id']
-    return next(i for i in client.get(f'/api/receipts/{rid}').json()['items'] if i['type'] == 'product')
+    return {**next(i for i in client.get(f'/api/receipts/{rid}').json()['items'] if i['type'] == 'product'), 'receipt_id': rid}
 
 
 def test_read_tool_round_trip_and_catalog_in_the_prompt(client, monkeypatch):
@@ -121,3 +121,17 @@ def test_conversation_must_end_with_the_user(client):
     assert r.status_code == 400
     r = client.post('/api/assistant', json={'messages': [{'role': 'system', 'content': 'x'}, {'role': 'user', 'content': 'y'}]})
     assert r.status_code == 400
+
+
+def test_renaming_from_a_line_renames_the_product_for_all_purchases(client, monkeypatch, db, item):
+    pid = item['product']['id']
+    s = Script([call('propose_edit_product', product_id=pid, name='Kakaogetränk', category_id=None)], [say('Umbenannt.')])
+    monkeypatch.setattr(assistant.llm, 'respond', s)
+    res = _ask(client, 'Das Produkt soll Kakaogetränk heißen', {'item_id': item['id']})
+    assert f'product_id={pid}' in s.seen[0]['instructions'] and '1 Käufe' in s.seen[0]['instructions']
+    assert res['proposals'][0]['label'] == 'Produkt „Kakao“ umbenennen in „Kakaogetränk“ (alle 1 Käufe)'
+    assert client.post('/api/assistant/apply', json={'actions': res['proposals']}).status_code == 200
+    db.expire_all()
+    assert db.get(Product, pid).name == 'Kakaogetränk'
+    line = next(i for i in client.get(f"/api/receipts/{item['receipt_id']}").json()['items'] if i['id'] == item['id'])
+    assert line['product']['name'] == 'Kakaogetränk'
