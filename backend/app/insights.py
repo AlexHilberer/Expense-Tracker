@@ -1,19 +1,18 @@
-"""Less obvious findings under /api/stats/insights: what is bought regularly, price moves, cheapest store, rhythm."""
+"""Less obvious findings under /api/stats/insights (cheapest store, rhythm, new products) and price history of a selection."""
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import date, timedelta
+from typing import Literal
 
-from fastapi import APIRouter, Depends
-from sqlalchemy import func, select
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from .auth import require_user
 from .db import get_db
-from .models import Receipt, ReceiptItem
+from .models import Product, Receipt, ReceiptItem
 from .stats import _counted, _store_labels, _store_name
 
 router = APIRouter(prefix='/api/stats', dependencies=[Depends(require_user)])
-MIN_REGULAR_PURCHASES = 3
-MIN_PRICE_MOVE_PERCENT = 5
 
 
 def _mean(values: list[float]) -> float:
@@ -28,9 +27,18 @@ def _by_product(items: list[ReceiptItem]) -> dict[int, list[ReceiptItem]]:
     return groups
 
 
+def normal_total(item: ReceiptItem) -> float:
+    """The price before any discount: printed total plus discounts already taken off in it."""
+    return float(item.line_total or 0) - sum(float(d.amount) for d in item.discounts if d.already_included)
+
+
+def _normal_unit(item: ReceiptItem) -> float:
+    return normal_total(item) / float(item.amount)
+
+
 def _comparable(items: list[ReceiptItem]) -> list[ReceiptItem]:
-    """Items with a unit price in the product's most common unit (kg, l or pcs are never mixed)."""
-    priced = [i for i in items if i.unit_price_normalized is not None and i.amount_unit]
+    """Items with an amount in the most common unit (kg, l or pcs are never mixed)."""
+    priced = [i for i in items if i.amount and i.amount_unit and i.line_total is not None]
     if not priced:
         return []
     unit = Counter(i.amount_unit for i in priced).most_common(1)[0][0]
@@ -58,35 +66,6 @@ def weekdays(receipts: list[Receipt]) -> list[dict]:
     return [{**row, 'total': round(row['total'], 2)} for row in rows]
 
 
-def regular(groups: dict[int, list[ReceiptItem]]) -> list[dict]:
-    out = []
-    for items in groups.values():
-        days = sorted({i.receipt.purchase_date for i in items})
-        if len(days) < MIN_REGULAR_PURCHASES:
-            continue
-        out.append({'product_id': items[0].product_id, 'name': items[0].product.name, 'purchases': len(days),
-                    'every_days': round((days[-1] - days[0]).days / (len(days) - 1), 1), 'last_bought': days[-1].isoformat(),
-                    'spent': round(sum(float(i.paid_total or 0) for i in items), 2)})
-    return sorted(out, key=lambda r: (-r['purchases'], -r['spent']))[:10]
-
-
-def price_changes(groups: dict[int, list[ReceiptItem]]) -> dict:
-    moves = []
-    for items in groups.values():
-        priced = sorted(_comparable(items), key=lambda i: i.receipt.purchase_date)
-        if len(priced) < 4:
-            continue
-        half = len(priced) // 2
-        before = _mean([float(i.unit_price_normalized) for i in priced[:half]])
-        after = _mean([float(i.unit_price_normalized) for i in priced[half:]])
-        percent = (after - before) / before * 100 if before else 0
-        if abs(percent) >= MIN_PRICE_MOVE_PERCENT:
-            moves.append({'product_id': priced[0].product_id, 'name': priced[0].product.name, 'unit': priced[0].amount_unit,
-                          'before': round(before, 2), 'after': round(after, 2), 'percent': round(percent, 1)})
-    moves.sort(key=lambda m: m['percent'])
-    return {'up': [m for m in reversed(moves) if m['percent'] > 0][:5], 'down': [m for m in moves if m['percent'] < 0][:5]}
-
-
 def store_compare(groups: dict[int, list[ReceiptItem]], labels: dict[str, str]) -> list[dict]:
     out = []
     for items in groups.values():
@@ -96,9 +75,9 @@ def store_compare(groups: dict[int, list[ReceiptItem]], labels: dict[str, str]) 
             per_store[labels.get(_store_name(i.receipt.store), _store_name(i.receipt.store))].append(i)
         if len(per_store) < 2:
             continue
-        avg = {s: _mean([float(i.unit_price_normalized) for i in its]) for s, its in per_store.items()}
+        avg = {s: _mean([_normal_unit(i) for i in its]) for s, its in per_store.items()}
         cheapest = min(avg, key=avg.get)
-        saving = sum(max(float(i.unit_price_normalized) - avg[cheapest], 0) * float(i.amount or 0)
+        saving = sum(max(_normal_unit(i) - avg[cheapest], 0) * float(i.amount)
                      for s, its in per_store.items() if s != cheapest for i in its)
         if saving >= 0.1:
             out.append({'product_id': priced[0].product_id, 'name': priced[0].product.name, 'unit': priced[0].amount_unit,
@@ -125,9 +104,44 @@ def new_products(db: Session, items: list[ReceiptItem], date_from: date | None, 
 @router.get('/insights')
 def insights(date_from: date | None = None, date_to: date | None = None, db: Session = Depends(get_db)):
     items = db.scalars(_counted(select(ReceiptItem).join(Receipt).where(ReceiptItem.type == 'product').options(
-        selectinload(ReceiptItem.product), selectinload(ReceiptItem.receipt).selectinload(Receipt.store)), date_from, date_to)).all()
+        selectinload(ReceiptItem.product), selectinload(ReceiptItem.discounts),
+        selectinload(ReceiptItem.receipt).selectinload(Receipt.store)), date_from, date_to)).all()
     receipts = db.scalars(_counted(select(Receipt).options(selectinload(Receipt.store), selectinload(Receipt.items)), date_from, date_to)).all()
     labels, groups = _store_labels(db), _by_product(items)
-    return {'basket': basket(receipts, labels), 'weekdays': weekdays(receipts), 'regular': regular(groups),
-            'price_changes': price_changes(groups), 'store_compare': store_compare(groups, labels),
+    return {'basket': basket(receipts, labels), 'weekdays': weekdays(receipts), 'store_compare': store_compare(groups, labels),
             'new_products': new_products(db, items, date_from, date_to)}
+
+
+def _bucket(d: date, granularity: str) -> date:
+    return d - timedelta(days=d.weekday()) if granularity == 'week' else d.replace(day=1)
+
+
+def _prices(items: list[ReceiptItem]) -> dict:
+    amount = sum(float(i.amount) for i in items)
+    return {'normal': round(sum(normal_total(i) for i in items) / amount, 2),
+            'paid': round(sum(float(i.paid_total or 0) for i in items) / amount, 2), 'purchases': len(items)}
+
+
+@router.get('/prices')
+def prices(category_id: str | None = None, product_ids: list[int] = Query([]), date_from: date | None = None,
+           date_to: date | None = None, granularity: Literal['week', 'month'] = 'month', db: Session = Depends(get_db)):
+    """Average price per kg, l or piece of a selection over time and per store: before and after discounts."""
+    stmt = (select(ReceiptItem).join(Receipt).join(Product, Product.id == ReceiptItem.product_id)
+            .where(ReceiptItem.type == 'product', Receipt.purchase_date.is_not(None))
+            .options(selectinload(ReceiptItem.discounts), selectinload(ReceiptItem.receipt).selectinload(Receipt.store)))
+    if product_ids:
+        stmt = stmt.where(ReceiptItem.product_id.in_(product_ids))
+    elif category_id:
+        stmt = stmt.where(or_(Product.category_id == category_id, Product.category_id.like(category_id + '.%')))
+    else:
+        return {'unit': None, 'series': [], 'stores': [], 'products': 0, 'skipped': 0}
+    items = db.scalars(_counted(stmt, date_from, date_to)).all()
+    used = _comparable(items)
+    by_bucket, by_store, labels = defaultdict(list), defaultdict(list), _store_labels(db)
+    for i in used:
+        by_bucket[_bucket(i.receipt.purchase_date, granularity)].append(i)
+        by_store[labels.get(_store_name(i.receipt.store), _store_name(i.receipt.store))].append(i)
+    return {'unit': used[0].amount_unit if used else None,
+            'series': [{'bucket': b.isoformat(), **_prices(its)} for b, its in sorted(by_bucket.items())],
+            'stores': sorted(({'store': s, **_prices(its)} for s, its in by_store.items()), key=lambda r: r['normal']),
+            'products': len({i.product_id for i in used}), 'skipped': len(items) - len(used)}

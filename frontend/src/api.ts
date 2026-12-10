@@ -67,12 +67,11 @@ export type Overview = {
 export type Insights = {
   basket: { receipts: number; avg_total: number | null; avg_items: number | null; per_week: number; biggest: { id: number; date: string | null; store: string; total: number } | null }
   weekdays: { weekday: number; total: number; receipts: number }[]
-  regular: { product_id: number; name: string; purchases: number; every_days: number; last_bought: string; spent: number }[]
-  price_changes: { up: PriceMove[]; down: PriceMove[] }
   store_compare: { product_id: number; name: string; unit: string; cheapest: string; saving: number; stores: { store: string; avg: number; purchases: number }[] }[]
   new_products: { count: number; top: { product_id: number; name: string; first_bought: string; spent: number }[] }
 }
-export type PriceMove = { product_id: number; name: string; unit: string; before: number; after: number; percent: number }
+export type PricePoint = { normal: number; paid: number; purchases: number }
+export type Prices = { unit: string | null; series: (PricePoint & { bucket: string })[]; stores: (PricePoint & { store: string })[]; products: number; skipped: number }
 export type Range = { date_from?: string; date_to?: string }
 export type TsRow = { bucket: string; key: string; name: string; total: number }
 export type TopProduct = { product_id: number; name: string; total: number; items: number; amount: number | null; amount_unit: string | null }
@@ -130,7 +129,7 @@ export const api = {
   rememberItem: (itemId: number) => req('POST', `/api/items/${itemId}/remember`),
   review: () => req<Review>('GET', '/api/review'),
   categories: () => req<Category[]>('GET', '/api/categories'),
-  products: (q?: string, limit?: number) => req<ProductRow[]>('GET', `/api/products${qs({ q, limit })}`),
+  products: (q?: string, limit?: number, category_id?: string) => req<ProductRow[]>('GET', `/api/products${qs({ q, limit, category_id })}`),
   product: (id: number) => req<ProductDetail>('GET', `/api/products/${id}`),
   assistant: (messages: { role: string; content: string }[], context: AssistantContext) =>
     req<AssistantReply>('POST', '/api/assistant', { messages, context }),
@@ -147,6 +146,7 @@ export const api = {
   catStats: (p: { parent?: string; date_from?: string; date_to?: string }) => req<CatStat[]>('GET', `/api/stats/categories${qs(p)}`),
   catItems: (p: { category_id?: string; limit?: number } & Range) => req<TopProduct[]>('GET', `/api/stats/category-items${qs(p)}`),
   insights: (p: Range) => req<Insights>('GET', `/api/stats/insights${qs(p)}`),
+  prices: (p: { category_id?: string; product_ids?: number[]; granularity: 'week' | 'month' } & Range) => req<Prices>('GET', `/api/stats/prices${qs(p)}`),
   timeseries: (p: { granularity?: 'day' | 'week' | 'month'; by?: 'none' | 'category' | 'store'; categories?: string[] } & Range) => req<TsRow[]>('GET', `/api/stats/timeseries${qs(p)}`),
 }
 

@@ -465,7 +465,7 @@ def test_csv_export_levels_use_german_excel_format_and_the_stats_counting_rules(
     assert client.get('/api/export/everything').status_code == 422
 
 
-def test_insights_find_regular_products_price_moves_and_the_cheaper_store(client, fakes):
+def test_insights_find_the_cheaper_store_rhythm_and_new_products(client, fakes):
     purchases = [('2026-11-01', 'Netto Marken-Discount', 1.00), ('2026-11-08', 'Netto Marken-Discount', 1.00),
                  ('2026-11-15', 'Lidl', 1.50), ('2026-11-22', 'Lidl', 1.60)]
     for n, (day, store, price) in enumerate(purchases):
@@ -476,10 +476,6 @@ def test_insights_find_regular_products_price_moves_and_the_cheaper_store(client
         _upload(client, _jpeg(40 + n))
         worker.drain()
     res = client.get('/api/stats/insights', params={'date_from': '2026-11-01', 'date_to': '2026-11-30'}).json()
-    kakao = res['regular'][0]
-    assert kakao['name'] == 'Kakao' and kakao['purchases'] == 4 and kakao['every_days'] == 7.0
-    assert res['price_changes']['up'][0]['name'] == 'Kakao' and res['price_changes']['up'][0]['percent'] == 55.0
-    assert res['price_changes']['down'] == []
     cmp = res['store_compare'][0]
     assert cmp['name'] == 'Kakao' and cmp['cheapest'] == 'Netto Marken-Discount' and cmp['saving'] == 1.1
     assert res['basket']['receipts'] == 4 and res['basket']['biggest']['total'] == 1.6

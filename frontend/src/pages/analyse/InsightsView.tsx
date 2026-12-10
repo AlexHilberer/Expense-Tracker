@@ -1,12 +1,13 @@
-// Findings you wouldn't think to look for: regular buys, price moves, the cheaper store, weekly rhythm, new products.
+// Price history of a chosen selection plus findings you wouldn't think to look for: the cheaper store, weekly rhythm, new products.
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useMemo, type ReactNode } from 'react'
-import { api, eur, fmtDate, type PriceMove } from '../../api'
+import { api, eur, fmtDate } from '../../api'
 import { Hint } from '../../components/Hint'
 import { Chart, SERIES } from '../../components/Chart'
 import { Kpi } from '../../components/Kpi'
-import { defaultRange, iso, parseIso, periodOf, range, WEEKDAYS } from '../../period'
+import { ProductSelect } from './ProductSelect'
+import { defaultRange, iso, isoWeek, monthName, parseIso, periodOf, range, WEEKDAYS } from '../../period'
 
 const WEEKDAY_NAMES = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag']
 const UNIT: Record<string, string> = { kg: 'kg', l: 'l', pcs: 'Stk' }
@@ -22,17 +23,50 @@ function Section({ title, sub, hint, children }: { title: string; sub?: string; 
 
 const Empty = ({ children }: { children: ReactNode }) => <p className="py-6 text-center text-sm text-muted">{children}</p>
 
-function Moves({ rows, kind }: { rows: PriceMove[]; kind: 'up' | 'down' }) {
-  if (!rows.length) return <Empty>Nichts {kind === 'up' ? 'teurer' : 'günstiger'} geworden.</Empty>
+function PriceHistory({ from, to }: { from: string; to: string }) {
+  const s = useSearch({ from: '/analyse' })
+  const navigate = useNavigate({ from: '/analyse' })
+  const products = (s.pids ?? '').split(',').filter(Boolean).map(Number)
+  const days = (parseIso(to).getTime() - parseIso(from).getTime()) / 864e5
+  const granularity = days > 120 ? 'month' : 'week'
+  const selected = !!s.pcat || products.length > 0
+  const q = useQuery({ queryKey: ['prices', s.pcat, s.pids, from, to, granularity], enabled: selected,
+                       queryFn: () => api.prices({ category_id: s.pcat, product_ids: products, granularity, date_from: from, date_to: to }) })
+  const d = selected ? q.data : undefined
+  const unit = d?.unit ? UNIT[d.unit] ?? d.unit : ''
+  const option = useMemo(() => ({
+    tooltip: { trigger: 'axis' as const, valueFormatter: (v: unknown) => `${eur(Number(v))} /${unit}` },
+    legend: { top: 0 }, grid: { left: 8, right: 16, top: 36, bottom: 4, containLabel: true },
+    xAxis: { type: 'category' as const, data: (d?.series ?? []).map(p => granularity === 'week' ? `KW ${isoWeek(parseIso(p.bucket)).week}` : `${monthName(parseIso(p.bucket).getMonth()).slice(0, 3)} ${p.bucket.slice(2, 4)}`) },
+    yAxis: { type: 'value' as const, scale: true, axisLabel: { formatter: (v: number) => eur(v) } },
+    series: [
+      { name: 'Normalpreis', type: 'line' as const, data: (d?.series ?? []).map(p => p.normal), symbolSize: 8, lineStyle: { width: 2, color: SERIES[0] }, itemStyle: { color: SERIES[0] } },
+      { name: 'mit Rabatt', type: 'line' as const, data: (d?.series ?? []).map(p => p.paid), symbolSize: 8, lineStyle: { width: 2, type: 'dashed' as const, color: SERIES[0] }, itemStyle: { color: SERIES[0] } },
+    ],
+  }), [d, unit, granularity])
+
   return (
-    <ul className="space-y-2">
-      {rows.map(m => (
-        <li key={m.product_id} className="flex items-baseline gap-2 text-sm">
-          <Link to="/products/$id" params={{ id: String(m.product_id) }} className="min-w-0 flex-1 break-words link">{m.name}</Link>
-          <span className="whitespace-nowrap text-xs text-muted">{eur(m.before)} → {eur(m.after)} /{UNIT[m.unit] ?? m.unit}</span>
-          <span className={`w-14 text-right font-medium ${kind === 'up' ? 'text-up' : 'text-down'}`}>{m.percent > 0 ? '+' : '−'}{Math.abs(m.percent).toLocaleString('de-DE', { maximumFractionDigits: 0 })} %</span>
-        </li>))}
-    </ul>
+    <Section title="Preisentwicklung" sub={d?.products ? `${d.products} ${d.products === 1 ? "Produkt" : "Produkte"} · pro ${unit}` : undefined}
+             hint="Durchschnittspreis pro kg, l oder Stück der Auswahl. Normalpreis = ohne Rabatte; gestrichelt = was du tatsächlich bezahlt hast.">
+      <ProductSelect category={s.pcat} products={products}
+                     onChange={(pcat, ids) => navigate({ search: x => ({ ...x, pcat, pids: ids.length ? ids.join(',') : undefined }), replace: true })} />
+      {!selected ? <Empty>Produkt oder Kategorie wählen</Empty>
+        : !d?.series.length ? <Empty>{q.isLoading ? 'Lädt…' : 'Keine Käufe mit Menge im Zeitraum.'}</Empty>
+        : <>
+            <div className="mt-3"><Chart height={260} option={option} /></div>
+            {d.skipped > 0 && <p className="mt-1 text-xs text-faint">{d.skipped} Käufe in anderer Einheit nicht eingerechnet</p>}
+            <h3 className="mb-2 mt-4 text-xs font-medium uppercase tracking-wide text-muted">Günstigster Markt für die Auswahl</h3>
+            <ul className="divide-y divide-line">
+              {d.stores.map((st, n) => (
+                <li key={st.store} className="flex items-baseline gap-2 py-1.5 text-sm">
+                  <span className={`min-w-0 flex-1 break-words ${n === 0 && d.stores.length > 1 ? 'font-medium text-down' : ''}`}>{st.store}</span>
+                  <span className="whitespace-nowrap text-xs text-muted">{st.purchases}×</span>
+                  <span className="w-20 whitespace-nowrap text-right">{eur(st.normal)}</span>
+                  <span className="w-24 whitespace-nowrap text-right text-xs text-muted">mit Rabatt {eur(st.paid)}</span>
+                </li>))}
+            </ul>
+          </>}
+    </Section>
   )
 }
 
@@ -82,32 +116,26 @@ export function InsightsView() {
              hint={d?.basket.biggest && <Link to="/receipts/$id" params={{ id: String(d.basket.biggest.id) }} className="link">{d.basket.biggest.store} · {fmtDate(d.basket.biggest.date)}</Link>} />
       </section>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <PriceHistory from={from} to={to} />
+
+      <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
         <Section title="Wochentage" sub={best && best.total > 0 ? `Top: ${WEEKDAY_NAMES[best.weekday]}` : undefined}>
           <Chart height={220} option={option} />
         </Section>
-        <Section title="Regelmäßig gekauft" hint="Produkte, die du im Zeitraum mindestens dreimal gekauft hast, mit ihrem Rhythmus.">
-          {d?.regular.length ? (
+        <Section title="Neu im Sortiment" sub={d ? `${d.new_products.count} neu` : undefined}>
+          {d?.new_products.top.length ? (
             <ul className="space-y-1.5">
-              {d.regular.map(r => (
-                <li key={r.product_id} className="flex items-baseline gap-2 text-sm">
-                  <Link to="/products/$id" params={{ id: String(r.product_id) }} className="min-w-0 flex-1 break-words link">{r.name}</Link>
-                  <span className="whitespace-nowrap text-xs text-muted">alle {r.every_days.toLocaleString('de-DE', { maximumFractionDigits: 0 })} Tage · {r.purchases}×</span>
-                  <span className="w-16 text-right">{eur(r.spent)}</span>
+              {d.new_products.top.map(p => (
+                <li key={p.product_id} className="flex items-baseline gap-2 text-sm">
+                  <Link to="/products/$id" params={{ id: String(p.product_id) }} className="min-w-0 flex-1 break-words link">{p.name}</Link>
+                  <span className="text-xs text-muted">{fmtDate(p.first_bought)}</span><span className="w-16 text-right">{eur(p.spent)}</span>
                 </li>))}
             </ul>
-          ) : <Empty>Noch nichts 3× gekauft</Empty>}
+          ) : <Empty>Keine neuen Produkte im Zeitraum.</Empty>}
         </Section>
       </div>
 
-      <Section title="Preisänderungen" hint="Preis pro kg, l oder Stück: frühe gegenüber späten Käufen im Zeitraum. Ab 5 % Änderung.">
-        <div className="grid gap-6 md:grid-cols-2">
-          <div><h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Teurer geworden</h3><Moves rows={d?.price_changes.up ?? []} kind="up" /></div>
-          <div><h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Günstiger geworden</h3><Moves rows={d?.price_changes.down ?? []} kind="down" /></div>
-        </div>
-      </Section>
-
-      <Section title="Günstigster Markt" sub={potential > 0 ? `bis ${eur(potential)} sparbar` : undefined} hint="Produkte, die du in mehreren Märkten gekauft hast – grün ist der günstigste.">
+      <Section title="Günstigster Markt" sub={potential > 0 ? `bis ${eur(potential)} sparbar` : undefined} hint="Produkte, die du in mehreren Märkten gekauft hast, nach Normalpreis ohne Rabatte – grün ist der günstigste.">
         {d?.store_compare.length ? (
           <ul className="divide-y divide-line">
             {d.store_compare.map(c => (
@@ -125,17 +153,6 @@ export function InsightsView() {
         ) : <Empty>Noch kein Preisvergleich möglich</Empty>}
       </Section>
 
-      <Section title="Neu im Sortiment" sub={d ? `${d.new_products.count} neu` : undefined}>
-        {d?.new_products.top.length ? (
-          <ul className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
-            {d.new_products.top.map(p => (
-              <li key={p.product_id} className="flex items-baseline gap-2 text-sm">
-                <Link to="/products/$id" params={{ id: String(p.product_id) }} className="min-w-0 flex-1 break-words link">{p.name}</Link>
-                <span className="text-xs text-muted">{fmtDate(p.first_bought)}</span><span className="w-16 text-right">{eur(p.spent)}</span>
-              </li>))}
-          </ul>
-        ) : <Empty>Keine neuen Produkte im Zeitraum.</Empty>}
-      </Section>
     </div>
   )
 }
