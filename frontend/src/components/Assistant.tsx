@@ -7,7 +7,7 @@ import { toast, toastError } from './Toast'
 
 // Catalog chat: full screen on phones, side panel from md. Proposals are only applied on "Übernehmen".
 type Open = { context: AssistantContext; title: string; store?: string | null }   // store: line's chain, for 'merken'
-type Turn = { role: 'user' | 'assistant'; content: string; proposals?: Proposal[]; state?: 'open' | 'applied' | 'dropped'; remember?: boolean }
+type Turn = { role: 'user' | 'assistant'; content: string; steps?: string[]; proposals?: Proposal[]; state?: 'open' | 'applied' | 'dropped'; remember?: boolean }
 
 let current: Open | null = null
 const listeners = new Set<() => void>()
@@ -49,7 +49,7 @@ function Chat({ open }: { open: Open }) {
     setTurns(next); setText(''); setBusy(true)
     try {
       const res = await api.assistant(next.map(t => ({ role: t.role, content: forModel(t) })), open.context)
-      setTurns(t => [...t, { role: 'assistant', content: res.reply || 'Fertig.', proposals: res.proposals, state: res.proposals.length ? 'open' : undefined }])
+      setTurns(t => [...t, { role: 'assistant', content: res.reply || 'Fertig.', steps: res.usage.steps, proposals: res.proposals, state: res.proposals.length ? 'open' : undefined }])
     } catch (e) {
       toastError(e)
       setTurns(t => [...t, { role: 'assistant', content: 'Das hat nicht geklappt. Versuch es bitte noch einmal.' }])
@@ -88,6 +88,13 @@ function Chat({ open }: { open: Open }) {
             </div>)}
           {turns.map((t, i) => (
             <div key={i} className={t.role === 'user' ? 'flex justify-end' : 'space-y-2'}>
+              {!!t.steps?.length && (
+                <ul aria-label="Nachgeschaut" className="flex flex-wrap gap-1 text-xs text-muted">
+                  {t.steps.map((step, k) => (
+                    <li key={k} className="flex items-center gap-1 rounded-full border border-line px-2 py-0.5 break-words [overflow-wrap:anywhere]">
+                      <Icon name={step.startsWith('Suche') ? 'search' : step.startsWith('Gliederung') ? 'list' : 'tag'} className="size-3 shrink-0" />{step}
+                    </li>))}
+                </ul>)}
               <p className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm ${t.role === 'user' ? 'bg-violet-500/25 text-ink' : 'bg-white/5 text-ink'}`}>
                 {t.content}</p>
               {!!t.proposals?.length && (

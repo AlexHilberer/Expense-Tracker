@@ -61,7 +61,7 @@ export type Upload = { id: number; status: string; stage: Stage; queue_position:
 export type ActiveUploads = { running: Upload[]; recent: { done: number; review: number; failed: number }; finished: Upload[] }
 export type AssistantContext = { item_id?: number; product_id?: number; category_id?: string }
 export type Proposal = { type: 'create_category' | 'assign_item' | 'edit_product' | 'rename_category'; label: string } & Record<string, unknown>
-export type AssistantReply = { reply: string; proposals: Proposal[]; usage: { rounds: number; tools: string[] } }
+export type AssistantReply = { reply: string; proposals: Proposal[]; usage: { rounds: number; tools: string[]; steps?: string[] } }
 /** Pseudo categories of the stats endpoints (lines without a real category). */
 export const SPECIAL_KEYS: [string, string][] = [['_deposit', 'Pfand (Saldo)'], ['_unmatched', 'Noch nicht zugeordnet']]
 export type Category = { id: string; name: string; parent_id: string | null; path: string; synonyms: string[]; is_leaf: boolean; source: 'yaml' | 'user' | 'llm' | 'assistant'; confirmed: boolean }

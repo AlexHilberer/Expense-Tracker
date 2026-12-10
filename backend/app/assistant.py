@@ -7,21 +7,21 @@ and cannot delete. The client sends the visible conversation each time (stateles
 import json
 
 from fastapi import APIRouter, Body, Depends, HTTPException
-from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import services, taxonomy
+from . import matching, services, taxonomy
 from .auth import require_user
 from .config import get_settings
 from .db import get_db
 from .extraction import llm
-from .matching import big_change, normalize
+from .matching import big_change
 from .models import Category, Market, Product, ProductAlias, Receipt, ReceiptItem, Store
 from .stats import store_label
 
 router = APIRouter(prefix='/api/assistant', dependencies=[Depends(require_user)])
 
-MAX_ROUNDS = 8
+MAX_ROUNDS = 12
 MAX_MESSAGES = 30
 MAX_TEXT = 2000
 REVIEW_NOTE = ' · künftige Bons damit kommen zur Prüfung'
@@ -39,8 +39,10 @@ Regeln des Katalogs:
 - Ein bestehendes Produkt umbenennen auf den Namen eines anderen Produkts führt beide zusammen (alle Käufe wandern).
 
 Arbeitsweise:
-- Prüfe mit den Lese-Werkzeugen, was es schon gibt (search_catalog, list_category, product_details), bevor du etwas
-  vorschlägst. Erfinde keine IDs.
+- Prüfe mit den Lese-Werkzeugen, was es schon gibt, bevor du etwas vorschlägst. Erfinde keine IDs. Den Katalog
+  erkundest du in zwei Schritten: outline (Unterkategorien einer Gruppe mit Produktzahlen), dann products (Produkte
+  einer Kategorie); search findet Produkte, gelernte Bon-Texte und Kategorien unscharf. product_details zeigt ein
+  Produkt im Detail. Rufe mehrere Werkzeuge gleichzeitig auf, wenn es passt.
 - Änderungen machst du NUR über die Vorschlags-Werkzeuge (propose_*). Sie ändern nichts sofort; der Nutzer sieht sie
   als Karten und übernimmt sie mit einem Tipp. Spätere Vorschläge dürfen die ID einer vorgeschlagenen neuen Kategorie
   verwenden. Ein Werkzeug-Fehler sagt dir, was falsch war: korrigiere und versuche es erneut.
@@ -64,8 +66,7 @@ def _fn(name: str, description: str, properties: dict) -> dict:
 STR, INT = {'type': 'string'}, {'type': 'integer'}
 NULL_STR = {'type': ['string', 'null']}
 TOOLS = [
-    _fn('search_catalog', 'Sucht Kategorien (Name, Synonyme) und Produkte (Name, Bon-Texte).', {'query': STR}),
-    _fn('list_category', 'Unterkategorien und Produkte einer Kategorie.', {'category_id': STR}),
+    *matching.TOOLS,
     _fn('product_details', 'Ein Produkt: Kategorie, Käufe, Bon-Texte, Märkte, Preisspanne.', {'product_id': INT}),
     _fn('propose_create_category', 'Schlägt eine neue Kategorie vor. Gibt die künftige ID zurück.',
         {'parent_id': STR, 'name': STR, 'synonyms': {'type': 'array', 'items': STR}}),
@@ -79,26 +80,6 @@ TOOLS = [
 
 
 # ---------------------------------------------------------------- catalog views for the model
-def _counts(db: Session) -> dict[str, int]:
-    return dict(db.execute(select(Product.category_id, func.count()).group_by(Product.category_id)).all())
-
-
-def catalog_text(db: Session) -> str:
-    paths, leaves, counts = taxonomy.paths(db), taxonomy.leaves(db), _counts(db)
-    cats = {c.id: c for c in db.scalars(select(Category).where(Category.active.is_(True)))}
-    out = []
-    for cid in sorted(paths, key=lambda c: paths[c]):
-        c = cats[cid]
-        bits = [f'{cid}: {paths[cid]}']
-        if c.synonyms:
-            bits.append(f"(auch: {', '.join(c.synonyms)})")
-        bits.append(f'[{counts.get(cid, 0)} Produkte]' if cid in leaves else '[Gruppe]')
-        if not c.confirmed:
-            bits.append('[neu, unbestätigt]')
-        out.append(' '.join(bits))
-    return '\n'.join(out)
-
-
 def _item(db: Session, item_id: int) -> ReceiptItem | None:
     return db.get(ReceiptItem, item_id)
 
@@ -159,29 +140,25 @@ class Turn:
         return path
 
     # read
-    def search_catalog(self, query: str):
-        q = f'%{query.strip()}%'
+    def search(self, query: str):
         if len(query.strip()) < 2:
             raise ToolError('Suchbegriff zu kurz')
-        paths = taxonomy.paths(self.db)
-        cats = self.db.scalars(select(Category).where(Category.active.is_(True), or_(
-            Category.name.ilike(q), cast(Category.synonyms, String).ilike(q))).limit(15)).all()
-        prods = self.db.scalars(select(Product).where(or_(
-            Product.name.ilike(q), Product.id.in_(select(ProductAlias.product_id).where(ProductAlias.raw_norm.ilike(normalize(q))))
-        )).limit(20)).all()
-        return {'categories': [{'id': c.id, 'path': paths.get(c.id)} for c in cats],
-                'products': [{'id': p.id, 'name': p.name, 'category': paths.get(p.category_id)} for p in prods]}
+        explorer = matching.Explorer(self.db)
+        return {'categories': [{'id': c.id, 'path': explorer.paths.get(c.id)} for c in explorer.similar_categories(query, 15)],
+                'products': [{'id': p.id, 'name': p.name, 'category': explorer.paths.get(p.category_id)}
+                             for p in explorer.similar_products(query, 20)]}
 
-    def list_category(self, category_id: str):
-        path = self.path(category_id)
+    def outline(self, category_id: str):
+        res = {'path': self.path(category_id), 'tree': ''} if category_id in self.planned \
+            else matching.Explorer(self.db).outline(category_id)
+        planned = [f"{k}: {v['name']} - vorgeschlagen, noch leer" for k, v in self.planned.items()
+                   if v['parent_id'] == (category_id or None)]
+        return {**res, 'tree': '\n'.join(filter(None, [res.get('tree'), *planned]))} if planned else res
+
+    def products(self, category_id: str):
         if category_id in self.planned:
-            return {'path': path, 'children': [], 'products': [], 'note': 'vorgeschlagen, noch leer'}
-        children = self.db.scalars(select(Category).where(Category.parent_id == category_id, Category.active.is_(True))
-                                   .order_by(Category.name)).all()
-        products = self.db.scalars(select(Product).where(Product.category_id == category_id).order_by(Product.name)).all()
-        return {'path': path, 'children': [{'id': c.id, 'name': c.name} for c in children]
-                + [{'id': k, 'name': v['name'], 'vorgeschlagen': True} for k, v in self.planned.items() if v['parent_id'] == category_id],
-                'products': [{'id': p.id, 'name': p.name} for p in products[:100]]}
+            return {'path': self.path(category_id), 'products': {}, 'note': 'vorgeschlagen, noch leer'}
+        return matching.Explorer(self.db).products(category_id)
 
     def product_details(self, product_id: int):
         p = self.db.get(Product, product_id)
@@ -268,6 +245,19 @@ class Turn:
         return self._propose({'type': 'rename_category', 'category_id': category_id, 'name': name},
                              f'Kategorie „{c.name}“ → „{name}“')
 
+    def step_label(self, name: str, args: dict) -> str | None:
+        """What a read tool looked at, in words for the chat (proposals show as cards instead)."""
+        cid = args.get('category_id')
+        if name == 'search':
+            return f"Suche „{args.get('query', '')}“"
+        if name in ('outline', 'products'):
+            where = taxonomy.paths(self.db).get(cid) or (self.planned[cid]['name'] if cid in self.planned else cid) \
+                if cid else 'Hauptkategorien'
+            return f"{'Gliederung' if name == 'outline' else 'Produkte'}: {where}"
+        if name == 'product_details' and (p := self.db.get(Product, args.get('product_id') or 0)):
+            return f'Produkt: {p.name}'
+        return None
+
     def call(self, name: str, args: dict):
         if name not in {t['name'] for t in TOOLS}:
             raise ToolError(f'unbekanntes Werkzeug {name}')
@@ -277,9 +267,10 @@ class Turn:
 # ---------------------------------------------------------------- loop
 def chat(db: Session, settings, messages: list[dict], context: dict) -> dict:
     s = Turn(db, context)
-    instructions = f'{INSTRUCTIONS}\n\nKategorienbaum (id: Pfad):\n{catalog_text(db)}\n\n{context_text(db, context)}'
+    top = matching.Explorer(db).outline('', levels=1)['tree']
+    instructions = f'{INSTRUCTIONS}\n\nHauptkategorien (outline zeigt die Unterkategorien):\n{top}\n\n{context_text(db, context)}'
     items = [{'role': m['role'], 'content': m['content']} for m in messages]
-    usage = {'input_tokens': 0, 'output_tokens': 0, 'rounds': 0, 'tools': []}
+    usage = {'input_tokens': 0, 'output_tokens': 0, 'rounds': 0, 'tools': [], 'steps': []}
     for _ in range(MAX_ROUNDS):
         res = llm.respond(settings, instructions=instructions, input=items, tools=TOOLS)
         usage['rounds'] += 1
@@ -296,6 +287,8 @@ def chat(db: Session, settings, messages: list[dict], context: dict) -> dict:
             except (ToolError, TypeError, json.JSONDecodeError) as e:
                 result = {'error': str(e)}
             usage['tools'].append(c['name'])
+            if (label := s.step_label(c['name'], json.loads(c.get('arguments') or '{}'))):
+                usage['steps'].append(label)
             items.append({'type': 'function_call_output', 'call_id': c['call_id'],
                           'output': json.dumps(result, ensure_ascii=False, default=str)})
     return {'reply': 'Ich bin hier nicht weitergekommen. Magst du es genauer beschreiben?', 'proposals': s.proposals,

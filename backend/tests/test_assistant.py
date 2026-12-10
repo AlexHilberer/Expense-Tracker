@@ -25,7 +25,7 @@ class Script:
 
     def __call__(self, settings, *, instructions, input, tools, model=None):
         self.seen.append({'instructions': instructions, 'input': list(input)})
-        out = self.rounds.pop(0) if self.rounds else [call('search_catalog', query='milch')]
+        out = self.rounds.pop(0) if self.rounds else [call('search', query='milch')]
         return {'output': out, 'usage': {'input_tokens': 10, 'output_tokens': 2}}
 
 
@@ -41,14 +41,19 @@ def item(client, fakes):
     return {**next(i for i in r['items'] if i['type'] == 'product'), 'receipt_id': r['id']}
 
 
-def test_read_tool_round_trip_and_catalog_in_the_prompt(client, monkeypatch):
-    s = Script([call('search_catalog', query='Joghurt')], [say('Das gehört zu Joghurt & Quark.')])
+def test_two_step_exploration_round_trip_with_steps_for_the_chat(client, monkeypatch):
+    s = Script([call('search', query='Joghurt'), call('outline', category_id='food.dairy')],
+               [call('products', category_id='food.dairy.yogurt')], [say('Das gehört zu Joghurt & Quark.')])
     monkeypatch.setattr(assistant.llm, 'respond', s)
     res = _ask(client, 'Wohin mit Skyr?', {'category_id': 'food.dairy'})
     assert res['reply'] == 'Das gehört zu Joghurt & Quark.' and res['proposals'] == []
-    assert 'food.dairy.yogurt: ' in s.seen[0]['instructions'] and 'Kontext: der Nutzer schaut' in s.seen[0]['instructions']
-    out = next(i for i in s.seen[1]['input'] if i.get('type') == 'function_call_output')
-    assert 'food.dairy.yogurt' in out['output']
+    prompt = s.seen[0]['instructions']
+    assert 'food.dairy: Molkereiprodukte & Eier' in prompt and 'food.dairy.yogurt' not in prompt   # top level only
+    assert 'Kontext: der Nutzer schaut' in prompt
+    outs = [i['output'] for i in s.seen[1]['input'] if i.get('type') == 'function_call_output']
+    assert 'food.dairy.yogurt' in outs[0] and 'food.dairy.yogurt: Joghurt & Quark' in outs[1]
+    assert res['usage']['steps'] == ['Suche „Joghurt“', 'Gliederung: Molkereiprodukte & Eier',
+                                     'Produkte: Molkereiprodukte & Eier › Joghurt & Quark']
 
 
 def test_proposals_do_not_write_and_apply_creates_and_assigns(client, monkeypatch, db, item):
