@@ -68,11 +68,16 @@ def enqueue(db: Session, kind: str, **payload) -> Job:
 
 
 # ---------------------------------------------------------------- upload
-def create_upload(db: Session, storage: LocalStorage, files: list[tuple[str, bytes, str | None]]) -> Upload:
+def added_by(user: dict | None) -> dict:
+    return {'added_by_sub': user.get('sub'), 'added_by_name': user.get('name') or user.get('email')} if user else {}
+
+
+def create_upload(db: Session, storage: LocalStorage, files: list[tuple[str, bytes, str | None]],
+                  user: dict | None = None) -> Upload:
     """files: [(filename, bytes, content_type)] = photos/pages of ONE receipt, in order."""
     if not files:
         raise ValueError('no files')
-    upload = Upload(status='queued')
+    upload = Upload(status='queued', stage='queued', **added_by(user))
     db.add(upload)
     db.flush()
     shas = []
@@ -92,7 +97,7 @@ def create_upload(db: Session, storage: LocalStorage, files: list[tuple[str, byt
                       .group_by(Document.upload_id)).all()
     for up_id in prev:
         if set(db.scalars(select(Document.sha256).where(Document.upload_id == up_id))) == set(shas):
-            upload.status = 'duplicate_file'
+            upload.status, upload.stage = 'duplicate_file', 'done'
             upload.error = f'identical files already uploaded (upload #{up_id})'
             break
     if upload.status == 'queued':
@@ -252,24 +257,30 @@ def examples_provider(db: Session, settings: Settings, exclude_upload: int | Non
 # ---------------------------------------------------------------- processing
 def process_upload(db: Session, settings: Settings, storage: LocalStorage, upload_id: int):
     upload = db.get(Upload, upload_id)
-    upload.status, upload.error = 'processing', None
+    upload.status, upload.error, upload.stage = 'processing', None, 'reading'
     db.commit()
     paths = [storage.path(d.path) for d in upload.documents]
+
+    def on_stage(stage: str):
+        upload.stage = stage
+        db.commit()
+
     try:
         results = pipeline.run(settings, paths, profiles=knowledge.load_profiles(settings.store_profiles_dir),
                                ocr_cache=DbOcrCache(db), examples_for=examples_provider(db, settings, upload.id),
-                               second_opinion=settings.second_opinion)
+                               second_opinion=settings.second_opinion, on_stage=on_stage)
     except Exception as e:
         db.rollback()
         upload = db.get(Upload, upload_id)
-        upload.status, upload.error = 'failed', f'{type(e).__name__}: {e}'
+        upload.status, upload.error, upload.stage = 'failed', f'{type(e).__name__}: {e}', 'done'
         db.commit()
         raise
     # reprocessing replaces previous results of this upload
     db.execute(delete(Receipt).where(Receipt.upload_id == upload.id))
     source = 'pdf' if all(d.mime == 'application/pdf' for d in upload.documents) else 'photo'
     for res in results:
-        r = Receipt(upload_id=upload.id, segment=res.segment, source=source)
+        r = Receipt(upload_id=upload.id, segment=res.segment, source=source, added_by_sub=upload.added_by_sub,
+                    added_by_name=upload.added_by_name)
         db.add(r)
         db.flush()
         apply_json(db, r, res.receipt, res.trace.get('chain'), keep_matches=False, date_source='printed')
@@ -280,7 +291,7 @@ def process_upload(db: Session, settings: Settings, storage: LocalStorage, uploa
         refresh_review(db, r, res.rows)
         db.flush()
         enqueue(db, 'match', receipt_id=r.id)
-    upload.status = 'done'
+    upload.status, upload.stage = 'done', 'matching' if results else 'done'
     db.commit()
 
 
@@ -294,7 +305,18 @@ def run_matching(db: Session, settings: Settings, receipt_id: int):
         run.trace = {**(run.trace or {}), 'matching': stats}
     db.flush()
     refresh_review(db, r, run.rows if run else None)
+    if r.upload and not pending_matches(db, r.upload, except_receipt=r.id):
+        r.upload.stage = 'done'
     db.commit()
+
+
+def pending_matches(db: Session, upload: Upload, except_receipt: int | None = None) -> int:
+    ids = [x.id for x in upload.receipts if x.id != except_receipt]
+    if not ids:
+        return 0
+    return db.scalar(select(func.count()).select_from(Job).where(
+        Job.kind == 'match', Job.status.in_(['queued', 'running']),
+        Job.payload['receipt_id'].as_integer().in_(ids)))
 
 
 # ---------------------------------------------------------------- user actions
@@ -426,8 +448,8 @@ def set_pack(db: Session, item: ReceiptItem, size: Decimal | None, unit: str | N
     db.commit()
 
 
-def create_manual(db: Session, data: dict) -> Receipt:
-    r = Receipt(source='manual', verified=True)
+def create_manual(db: Session, data: dict, user: dict | None = None) -> Receipt:
+    r = Receipt(source='manual', verified=True, **added_by(user))
     db.add(r)
     db.flush()
     apply_json(db, r, data, None)

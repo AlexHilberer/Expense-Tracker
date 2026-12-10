@@ -44,7 +44,9 @@ class FakePipeline:
         self.examples_seen = []
         self.chain = 'netto'
 
-    def __call__(self, settings, paths, *, profiles, ocr_cache=None, examples_for=None, second_opinion=True):
+    def __call__(self, settings, paths, *, profiles, ocr_cache=None, examples_for=None, second_opinion=True,
+                 on_stage=lambda stage: None):
+        on_stage('reading')
         examples = examples_for('netto', '\n'.join(r['text'] for r in ROWS)) if examples_for else []
         self.examples_seen.append([e['receipt_id'] for e in examples])
         rec = copy.deepcopy(self.receipt)
@@ -483,3 +485,35 @@ def test_insights_find_regular_products_price_moves_and_the_cheaper_store(client
     assert sum(d['receipts'] for d in res['weekdays']) == 4 and res['weekdays'][6]['receipts'] == 4      # all four are Sundays
     assert res['new_products']['count'] == 1 and res['new_products']['top'][0]['name'] == 'Kakao'
     assert client.get('/api/stats/insights', params={'date_from': '2030-01-01'}).json()['basket']['receipts'] == 0
+
+
+def test_upload_stage_runs_from_queue_through_matching(client, fakes):
+    up = _upload(client, _jpeg(31))
+    assert up['stage'] == 'queued' and up['queue_position'] == 1
+    active = client.get('/api/uploads/active').json()
+    assert [u['id'] for u in active['running']] == [up['id']]
+    worker.drain(max_jobs=1)                                       # extract only
+    mid = client.get(f"/api/uploads/{up['id']}").json()
+    assert mid['stage'] == 'matching' and mid['receipts'][0]['matching']
+    worker.drain()
+    done = client.get(f"/api/uploads/{up['id']}").json()
+    assert done['stage'] == 'done' and not done['receipts'][0]['matching']
+    active = client.get('/api/uploads/active').json()
+    assert active['running'] == [] and active['finished'][0]['id'] == up['id']
+    assert sum(active['recent'].values()) == 1
+
+
+def test_uploads_and_manual_receipts_remember_who_added_them(client, fakes):
+    from app import auth
+    client.app.dependency_overrides[auth.require_user] = lambda: {'sub': 'u1', 'name': 'Alex', 'email': 'a@x'}
+    try:
+        up = _upload(client, _jpeg(41))
+        assert up['added_by'] == {'sub': 'u1', 'name': 'Alex'}
+        worker.drain()
+        rid = client.get(f"/api/uploads/{up['id']}").json()['receipts'][0]['id']
+        assert client.get(f'/api/receipts/{rid}').json()['added_by']['name'] == 'Alex'
+        data = copy.deepcopy(RECEIPT)
+        data['tse'] = {'till_serial': None, 'transaction_number': None, 'signature_counter': None, 'start': None}
+        assert client.post('/api/receipts', json=data).json()['added_by']['sub'] == 'u1'
+    finally:
+        client.app.dependency_overrides.clear()

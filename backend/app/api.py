@@ -1,6 +1,6 @@
 """REST API under /api. Single user, no auth (home network only, SYSTEM_SKETCH.md 3)."""
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Body, Depends, File, HTTPException, UploadFile
@@ -42,6 +42,10 @@ def store_json(s: Store | None):
     return s and {'id': s.id, 'name': s.name, 'chain': s.chain, 'address': s.address}
 
 
+def added_by_json(x: Upload | Receipt):
+    return {'sub': x.added_by_sub, 'name': x.added_by_name} if x.added_by_sub or x.added_by_name else None
+
+
 def receipt_summary(r: Receipt):
     return {'id': r.id, 'upload_id': r.upload_id, 'segment': r.segment, 'status': r.status, 'verified': r.verified,
             'source': r.source, 'store': store_json(r.store),
@@ -50,6 +54,7 @@ def receipt_summary(r: Receipt):
             'upload_date': r.upload.created_at.date().isoformat() if r.upload else None, 'total': _f(r.total),
             'currency': r.currency, 'items': len(r.items), 'review_reasons': r.review_reasons or [],
             'items_to_review': sum(1 for i in r.items if i.needs_review), 'created_at': r.created_at.isoformat(),
+            'added_by': added_by_json(r), 'matching': bool(r.upload and r.upload.stage == 'matching'),
             'thumb': next((f'/api/documents/{d.id}/thumb' for d in (r.upload.documents if r.upload else [])
                            if d.mime.startswith('image/')), None)}
 
@@ -87,21 +92,39 @@ def health(db: Session = Depends(get_db)):
 
 
 @router.post('/uploads')
-async def upload(files: list[UploadFile] = File(...), db: Session = Depends(get_db)):
+async def upload(files: list[UploadFile] = File(...), db: Session = Depends(get_db),
+                 user: dict | None = Depends(require_user)):
     """1..n files = photos/pages of ONE receipt (in order)."""
     data = [(f.filename or 'upload', await f.read(), f.content_type) for f in files]
     try:
-        up = services.create_upload(db, storage(), data)
+        up = services.create_upload(db, storage(), data, user)
     except ValueError as e:
         raise HTTPException(400, str(e))
     return upload_json(db, up)
 
 
 def upload_json(db: Session, up: Upload):
-    return {'id': up.id, 'status': up.status, 'error': up.error, 'created_at': up.created_at.isoformat(),
+    ahead = db.scalar(select(func.count()).select_from(Upload).where(Upload.stage == 'queued', Upload.id < up.id)) \
+        if up.stage == 'queued' else 0
+    return {'id': up.id, 'status': up.status, 'stage': up.stage, 'queue_position': ahead + 1 if up.stage == 'queued' else None,
+            'error': up.error, 'created_at': up.created_at.isoformat(), 'added_by': added_by_json(up),
             'documents': documents_json(db, up.id),
             'receipts': [receipt_summary(r) for r in db.scalars(select(Receipt).where(Receipt.upload_id == up.id)
                                                                  .order_by(Receipt.segment))]}
+
+
+@router.get('/uploads/active')
+def active_uploads(db: Session = Depends(get_db)):
+    """What the start page shows: uploads still in progress plus a summary of the last 24 h."""
+    running = db.scalars(select(Upload).where(Upload.stage != 'done').order_by(Upload.id)).all()
+    since = datetime.now(timezone.utc) - timedelta(hours=24)
+    finished = db.scalars(select(Upload).where(Upload.stage == 'done', Upload.created_at >= since)
+                          .order_by(Upload.id.desc())).all()
+    review = sum(1 for u in finished if any(r.status == 'needs_review' for r in u.receipts))
+    failed = sum(1 for u in finished if u.status == 'failed')
+    return {'running': [upload_json(db, u) for u in running],
+            'recent': {'done': len(finished) - review - failed, 'review': review, 'failed': failed},
+            'finished': [upload_json(db, u) for u in finished[:5]]}
 
 
 @router.get('/uploads')
@@ -117,7 +140,7 @@ def get_upload(upload_id: int, db: Session = Depends(get_db)):
 @router.post('/uploads/{upload_id}/reprocess')
 def reprocess(upload_id: int, db: Session = Depends(get_db)):
     up = _get(db, Upload, upload_id)
-    up.status, up.error = 'queued', None
+    up.status, up.error, up.stage = 'queued', None, 'queued'
     services.enqueue(db, 'extract', upload_id=up.id)
     db.commit()
     return upload_json(db, up)
@@ -272,8 +295,8 @@ def set_item_pack(item_id: int, size: Decimal | None = Body(None), unit: str | N
 
 
 @router.post('/receipts')
-def manual_receipt(data: dict = Body(...), db: Session = Depends(get_db)):
-    r = services.create_manual(db, data)
+def manual_receipt(data: dict = Body(...), db: Session = Depends(get_db), user: dict | None = Depends(require_user)):
+    r = services.create_manual(db, data, user)
     return get_receipt(r.id, db)
 
 

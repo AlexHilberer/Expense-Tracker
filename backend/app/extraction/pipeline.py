@@ -65,7 +65,8 @@ def vision(settings, paths: list[Path]) -> dict:
 
 
 def run(settings, paths: list[Path], *, profiles: list[dict], ocr_cache=None,
-        examples_for: Callable[[str, str], list[dict]] | None = None, second_opinion: bool = True) -> list[SegmentResult]:
+        examples_for: Callable[[str, str], list[dict]] | None = None, second_opinion: bool = True,
+        on_stage: Callable[[str], None] = lambda stage: None) -> list[SegmentResult]:
     """paths: 1..n files of ONE upload, in order. Returns one result per detected receipt."""
     t0 = time.monotonic()
     pdf_lines = None
@@ -81,6 +82,7 @@ def run(settings, paths: list[Path], *, profiles: list[dict], ocr_cache=None,
         method, pages, segments = 'text', [], [rowlib.from_text_lines(pdf_lines)]
     else:
         method = 'hybrid'
+        on_stage('ocr')
         ocr = [docint.analyze(p, settings, cache=ocr_cache) for p in paths]
         pages = [{'document_index': i, 'page': pg.get('pageNumber'), 'width': pg['width'], 'height': pg['height'],
                   'unit': pg.get('unit'), 'angle': pg.get('angle')} for i, res in enumerate(ocr) for pg in res['pages']]
@@ -92,6 +94,7 @@ def run(settings, paths: list[Path], *, profiles: list[dict], ocr_cache=None,
         profile, how = knowledge.detect_store(text, profiles)
         examples = examples_for(profile['chain'], text) if (profile and examples_for) else []
         instructions, trace = knowledge.build(text, profile, how, examples)
+        on_stage('reading')
         receipt, usage = llm.structured(settings, instructions=instructions, name='receipt', schema=prompt.SCHEMA,
                                         content=[{'type': 'input_text', 'text': 'Receipt rows:\n' + text}])
         res = SegmentResult(segment=idx, method=method, rows=seg_rows, pages=pages, receipt=receipt, usage=usage,
@@ -99,6 +102,7 @@ def run(settings, paths: list[Path], *, profiles: list[dict], ocr_cache=None,
                             seconds=round(time.monotonic() - t0, 1))
         # The vision re-read cannot address one receipt of several in a photo -> only for single receipts.
         if (not res.validation['ok'] and second_opinion and len(segments) == 1 and method == 'hybrid'):
+            on_stage('checking')
             try:
                 res.second_opinion = vision(settings, paths)
             except Exception as e:  # never lose the primary result
