@@ -1,0 +1,77 @@
+Expense Tracker
+Copyright (c) 2026 Alexander Hilberer
+Licensed under the MIT License (see LICENSE).
+
+=============================================================================
+Disclaimer
+=============================================================================
+
+Expense Tracker is a personal, self-hosted project. It is provided "as is",
+without warranty of any kind (see LICENSE).
+
+- It is not financial, accounting or tax software and gives no financial or
+  tax advice. Extracted amounts, categories and statistics can be wrong;
+  always check them against the original receipt.
+- Receipt images and their contents are sent only to the Azure AI Document
+  Intelligence and Microsoft Foundry resources configured by the operator in
+  `.env`. The operator is responsible for those resources, their region, and
+  their data processing terms.
+- Store names that appear in store profiles, sample data or screenshots are
+  used only to describe receipt layouts. This project is not affiliated with,
+  endorsed by or sponsored by any retailer.
+
+=============================================================================
+Third-party software
+=============================================================================
+
+This project uses the following third-party components. Each is the property
+of its respective authors and is distributed under its own license.
+
+Bundled into the web UI (frontend/dist)
+-----------------------------------------------------------------------------
+React, React DOM              MIT            https://react.dev
+TanStack Query, Router        MIT            https://tanstack.com
+Apache ECharts                Apache-2.0     https://echarts.apache.org
+Lucide (lucide-react)         ISC            https://lucide.dev
+Inter (@fontsource-variable)  OFL-1.1        https://rsms.me/inter
+idb-keyval                    Apache-2.0     https://github.com/jakearchibald/idb-keyval
+Tailwind CSS (build time)     MIT            https://tailwindcss.com
+
+Python runtime (backend/requirements.txt)
+-----------------------------------------------------------------------------
+FastAPI                       MIT            https://fastapi.tiangolo.com
+Uvicorn                       BSD-3-Clause   https://www.uvicorn.org
+SQLAlchemy                    MIT            https://www.sqlalchemy.org
+Alembic                       MIT            https://alembic.sqlalchemy.org
+psycopg                       LGPL-3.0       https://www.psycopg.org
+pydantic-settings             MIT            https://github.com/pydantic/pydantic-settings
+python-multipart              Apache-2.0     https://github.com/Kludex/python-multipart
+Pillow                        MIT-CMU        https://python-pillow.org
+pillow-heif                   BSD-3-Clause   https://github.com/bigcat88/pillow_heif
+                              (bundles libheif, LGPL-3.0)
+PyYAML                        MIT            https://pyyaml.org
+Authlib                       BSD-3-Clause   https://authlib.org
+itsdangerous                  BSD-3-Clause   https://palletsprojects.com/p/itsdangerous
+HTTPX                         BSD-3-Clause   https://www.python-httpx.org
+
+System packages in the container image
+-----------------------------------------------------------------------------
+poppler-utils                 GPL-2.0/3.0    https://poppler.freedesktop.org
+                              (invoked as separate programs: pdftotext, pdftoppm)
+ImageMagick                   ImageMagick    https://imagemagick.org
+                              (invoked as a separate program)
+Python                        PSF-2.0        https://www.python.org
+
+Database (separate service)
+-----------------------------------------------------------------------------
+PostgreSQL                    PostgreSQL     https://www.postgresql.org
+pgvector                      PostgreSQL     https://github.com/pgvector/pgvector
+
+Development and test tools (not distributed)
+-----------------------------------------------------------------------------
+pytest (MIT), Vite (MIT), TypeScript (Apache-2.0), oxlint (MIT),
+playwright-core (Apache-2.0).
+
+Full license texts are included in the respective packages
+(node_modules/*/LICENSE, site-packages/*.dist-info/) and are available at the
+project URLs above.

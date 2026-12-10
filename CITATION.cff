@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "Expense Tracker"
+abstract: "Self-hosted purchase history from receipt photos and PDFs: OCR and LLM extraction with arithmetic checks, product and category matching, and a spending dashboard."
+type: software
+authors:
+  - family-names: Hilberer
+    given-names: Alexander
+repository-code: "https://github.com/AlexHilberer/Expense-Tracker"
+license: MIT
+version: 1.0.0
+date-released: 2026-12-10
+keywords:
+  - receipts
+  - expense tracking
+  - OCR
+  - LLM
+  - FastAPI
+  - React
