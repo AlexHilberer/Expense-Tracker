@@ -3,7 +3,9 @@ import { Link, useParams } from '@tanstack/react-router'
 import { useState } from 'react'
 import { api, eur, fmtAmount, fmtDate, perUnit } from '../api'
 import { ProductTree } from './products/ProductTree'
+import { openAssistant } from '../components/Assistant'
 import { Chart } from '../components/Chart'
+import { Icon } from '../components/Icon'
 
 export function Products() {
   const [q, setQ] = useState('')
@@ -13,8 +15,9 @@ export function Products() {
   const shown = (list.data ?? []).filter(p => !needle || p.name.toLowerCase().includes(needle))
   return (
     <div className="space-y-3">
-      <div className="flex gap-2 items-center"><h1 className="text-2xl md:text-3xl font-semibold tracking-tight mr-auto">Produkte</h1>
-        <input className="input" placeholder="Produkt suchen" aria-label="Produkt suchen" value={q} onChange={e => setQ(e.target.value)} /></div>
+      <div className="flex flex-wrap items-center gap-2"><h1 className="mr-auto text-2xl font-semibold tracking-tight md:text-3xl">Produkte</h1>
+        <input className="input min-w-0 flex-1 sm:max-w-60" placeholder="Produkt suchen" aria-label="Produkt suchen" value={q} onChange={e => setQ(e.target.value)} />
+        <button className="btn-light !px-2.5" aria-label="Assistent öffnen" onClick={() => openAssistant({}, 'Katalog')}><Icon name="sparkles" className="text-violet-300" /></button></div>
       {cats.data && <ProductTree categories={cats.data} products={shown} allNames={(list.data ?? []).map(p => p.name)} searching={!!needle} />}
     </div>
   )

@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react'
 import { api, eur, fmtDate, type Category, type ProductRow } from '../../api'
 import { Hint } from '../../components/Hint'
 import { Icon } from '../../components/Icon'
+import { openAssistant } from '../../components/Assistant'
 import { CategoryPicker } from '../../components/CategoryPicker'
 import { Menu } from '../../components/Menu'
 import { toast, toastError } from '../../components/Toast'
@@ -94,7 +95,7 @@ export function ProductTree({ categories, products, allNames, searching }: { cat
               <span className="block h-full rounded-full bg-gradient-to-r from-blue-500 to-cyan-400" style={{ width: `${(n.spent / max) * 100}%` }} /></span>}
             <span className="w-[4.5rem] text-right tabular-nums">{eur(n.spent)}</span>
           </button>
-          {n.cat && <Menu label={`${n.name}: Kategorie-Aktionen`} items={categoryActions(n)} />}
+          {n.cat && (isOpen || !n.cat.confirmed) && <Menu label={`${n.name}: Kategorie-Aktionen`} items={categoryActions(n)} />}
         </div>}
         {catForm?.kind === 'sub' && catForm.id === n.id && (
           <div style={{ paddingLeft: indent(depth + 1, 1.25) }}>
@@ -112,6 +113,7 @@ export function ProductTree({ categories, products, allNames, searching }: { cat
                   <span className="w-[4.5rem] text-right tabular-nums text-muted">{eur(p.spent)}</span>
                   <Menu label={`${p.name}: Aktionen`} items={[
                     { label: 'Bearbeiten', icon: 'edit', onClick: () => setForm({ kind: 'edit', id: p.id }) },
+                    { label: 'Assistent', icon: 'sparkles', onClick: () => openAssistant({ product_id: p.id }, `Produkt: ${p.name}`) },
                     { label: 'Löschen', icon: 'trash', danger: true, hidden: p.purchases > 0,
                       onClick: () => confirm(`„${p.name}“ löschen?`) && remove.mutate(p.id) },
                   ]} />

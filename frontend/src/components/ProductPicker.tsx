@@ -1,7 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api, type Item } from '../api'
+import { openAssistant } from './Assistant'
 import { CategoryPicker } from './CategoryPicker'
+import { Icon } from './Icon'
 
 // Assign a generic product + category to a receipt line. Saved as a user alias (confidence 1.0).
 export function ProductPicker({ item, onDone }: { item: Item; onDone?: () => void }) {
@@ -23,6 +25,8 @@ export function ProductPicker({ item, onDone }: { item: Item; onDone?: () => voi
       <div className="w-full sm:w-72"><CategoryPicker categories={cats.data ?? []} value={cat} onChange={setCat} /></div>
       <button className="btn" disabled={!name.trim() || busy} onClick={save}>Speichern</button>
       {onDone && <button className="btn-light" onClick={onDone}>Abbrechen</button>}
+      <button type="button" className="btn-light gap-1" onClick={() => openAssistant({ item_id: item.id }, `Zeile: ${item.raw_text}`)}>
+        <Icon name="sparkles" className="text-violet-300" />Assistent</button>
     </div>
   )
 }

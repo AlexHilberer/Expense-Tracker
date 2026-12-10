@@ -173,6 +173,23 @@ if (reviewPhoto) await visit(`/receipts/${reviewPhoto.id}?review=true`, 'receipt
     await p.locator('polygon').first().waitFor()
   },
 })
+if (reviewPhoto) await visit(`/receipts/${reviewPhoto.id}?review=true`, 'assistant-mobile', {
+  mobile: true,
+  check: async p => {                                           // model answers are mocked: no LLM call, no write
+    const proposals = [{ type: 'create_category', id: 'x', parent_id: 'food', name: 'Testkategorie', synonyms: [], label: 'Neue Kategorie „Testkategorie“ in Lebensmittel mit einem sehr langen Pfadnamen' },
+                       { type: 'assign_item', item_id: 1, product_name: 'Test', category_id: 'x', label: 'Zeile → „Test“ in Testkategorie' }]
+    await p.route('**/api/assistant', r => r.fulfill({ json: { reply: 'Passt so.', proposals, usage: { rounds: 1, tools: [] } } }))
+    await p.route('**/api/assistant/apply', r => r.fulfill({ json: { applied: [] } }))
+    await p.locator('li button[data-line]').first().click()
+    await p.getByRole('dialog', { name: 'Zeile bearbeiten' }).getByRole('button', { name: 'Assistent' }).click()
+    const chat = p.getByRole('dialog', { name: 'Assistent' })
+    await chat.getByLabel('Nachricht an den Assistenten').fill('Das ist Kürbispüree')
+    await chat.getByRole('button', { name: 'Senden' }).click()
+    await chat.getByText('Testkategorie“ in Lebensmittel').waitFor()
+    await chat.getByRole('button', { name: 'Übernehmen' }).click()
+    await chat.getByText('Übernommen', { exact: true }).waitFor()
+  },
+})
 const noDate = receipts.find(r => !r.date)
 if (noDate) await visit(`/receipts/${noDate.id}`, 'receipt-no-date', {
   check: async p => { await p.getByText('Datum fehlt').waitFor({ timeout: 5000 }) },
@@ -218,6 +235,7 @@ await visit('/products', 'products-tree', {
     await p.getByRole('menuitem', { name: 'Unterkategorie' }).click()
     await p.getByLabel('Neue Unterkategorie').fill(cat)
     await p.getByRole('button', { name: 'Speichern' }).click()
+    await p.getByRole('button', { name: new RegExp(`^${cat}`) }).click()      // actions show on open categories
     p.once('dialog', d => void d.accept())
     await p.getByRole('button', { name: `${cat}: Kategorie-Aktionen` }).click()
     await p.getByRole('menuitem', { name: 'Löschen' }).click()

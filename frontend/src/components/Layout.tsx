@@ -6,6 +6,7 @@ import { api } from '../api'
 import { list, subscribe } from '../queue'
 import { Icon } from './Icon'
 import { Avatar } from './Avatar'
+import { AssistantPanel } from './Assistant'
 import { Toaster } from './Toast'
 
 const NAV = [
@@ -61,6 +62,7 @@ export function Layout() {
       <main className="mx-auto max-w-7xl p-3 md:p-8">
         <Outlet />
       </main>
+      <AssistantPanel />
       <Toaster />
     </div>
   )

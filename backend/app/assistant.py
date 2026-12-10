@@ -45,7 +45,7 @@ Arbeitsweise:
 - Sagt der Nutzer, was ein Artikel wirklich ist (z. B. 'das ist Kürbispüree, kein Babybrei'), übernimm das, finde
   oder schaffe die passende Kategorie und schlage die Zuordnung vor (bei einer Bon-Zeile propose_assign_item,
   bei einem Produkt propose_edit_product).
-- Ist etwas unklar, frag kurz nach. Antworte kurz, freundlich und auf Deutsch, ohne IDs im Text."""
+- Ist etwas unklar, frag kurz nach. Antworte kurz, freundlich und auf Deutsch, als reiner Text ohne Markdown und ohne IDs."""
 
 
 def _fn(name: str, description: str, properties: dict) -> dict:
