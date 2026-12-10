@@ -1,0 +1,123 @@
+"""Catalog assistant: tool loop with a scripted fake model; proposals never write, apply is all or nothing."""
+import json
+
+import pytest
+
+from app import assistant, matching, worker
+from app.models import Category, Product
+from tests.test_flow import _jpeg, _upload, fakes  # noqa: F401  (fixture reuse)
+
+
+def call(tool, **args):
+    return {'type': 'function_call', 'call_id': f'c-{tool}-{len(json.dumps(args))}', 'name': tool,
+            'arguments': json.dumps(args)}
+
+
+def say(text):
+    return {'type': 'message', 'content': [{'type': 'output_text', 'text': text}]}
+
+
+class Script:
+    """Returns the given rounds in order and records every request."""
+
+    def __init__(self, *rounds):
+        self.rounds, self.seen = list(rounds), []
+
+    def __call__(self, settings, *, instructions, input, tools, model=None):
+        self.seen.append({'instructions': instructions, 'input': list(input)})
+        out = self.rounds.pop(0) if self.rounds else [call('search_catalog', query='milch')]
+        return {'output': out, 'usage': {'input_tokens': 10, 'output_tokens': 2}}
+
+
+def _ask(client, text, context=None):
+    r = client.post('/api/assistant', json={'messages': [{'role': 'user', 'content': text}], 'context': context or {}})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+@pytest.fixture
+def item(client, fakes):
+    up = _upload(client, _jpeg(41))
+    worker.drain()
+    rid = client.get(f"/api/uploads/{up['id']}").json()['receipts'][0]['id']
+    return next(i for i in client.get(f'/api/receipts/{rid}').json()['items'] if i['type'] == 'product')
+
+
+def test_read_tool_round_trip_and_catalog_in_the_prompt(client, monkeypatch):
+    s = Script([call('search_catalog', query='Joghurt')], [say('Das gehört zu Joghurt & Quark.')])
+    monkeypatch.setattr(assistant.llm, 'respond', s)
+    res = _ask(client, 'Wohin mit Skyr?', {'category_id': 'food.dairy'})
+    assert res['reply'] == 'Das gehört zu Joghurt & Quark.' and res['proposals'] == []
+    assert 'food.dairy.yogurt: ' in s.seen[0]['instructions'] and 'Kontext: der Nutzer schaut' in s.seen[0]['instructions']
+    out = next(i for i in s.seen[1]['input'] if i.get('type') == 'function_call_output')
+    assert 'food.dairy.yogurt' in out['output']
+
+
+def test_proposals_do_not_write_and_apply_creates_and_assigns(client, monkeypatch, db, item):
+    s = Script([call('propose_create_category', parent_id='food.dairy', name='Pürees', synonyms=['Mus'])],
+               [call('propose_assign_item', item_id=item['id'], product_name='Kürbispüree',
+                     category_id='food.dairy.puerees')],
+               [say('Vorschlag steht.')])
+    monkeypatch.setattr(assistant.llm, 'respond', s)
+    res = _ask(client, 'Das ist Kürbispüree', {'item_id': item['id']})
+    assert [p['type'] for p in res['proposals']] == ['create_category', 'assign_item']
+    assert 'Neue Kategorie „Pürees“' in res['proposals'][0]['label']
+    assert db.get(Category, 'food.dairy.puerees') is None                         # nothing written yet
+    r = client.post('/api/assistant/apply', json={'actions': res['proposals']})
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    c = db.get(Category, 'food.dairy.puerees')
+    assert c.source == 'assistant' and c.confirmed and c.synonyms == ['Mus']
+    p = db.scalar(matching.select(Product).where(Product.name == 'Kürbispüree'))
+    assert p.category_id == c.id and p.confirmed
+
+
+def test_apply_is_all_or_nothing(client, db):
+    matching.get_or_create_product(db, 'Joghurt', 'food.dairy.yogurt', 'kg', 'user')
+    db.commit()
+    actions = [{'type': 'create_category', 'id': 'x', 'parent_id': 'food.dairy', 'name': 'Pürees', 'synonyms': []},
+               {'type': 'create_category', 'id': 'y', 'parent_id': 'food.dairy.yogurt', 'name': 'Skyr', 'synonyms': []}]
+    r = client.post('/api/assistant/apply', json={'actions': actions})
+    assert r.status_code == 400 and 'leaf' in r.text
+    db.expire_all()
+    assert db.get(Category, 'food.dairy.puerees') is None
+    joghurt = db.scalar(matching.select(Product).where(Product.name == 'Joghurt'))
+    actions.append({'type': 'edit_product', 'product_id': joghurt.id, 'name': None, 'category_id': 'y'})
+    assert client.post('/api/assistant/apply', json={'actions': actions}).status_code == 200
+    db.expire_all()
+    assert db.get(Product, joghurt.id).category_id == 'food.dairy.yogurt.skyr'
+
+
+def test_only_the_context_line_can_be_assigned_and_errors_go_back_to_the_model(client, monkeypatch, item):
+    s = Script([call('propose_assign_item', item_id=item['id'] + 999, product_name='X', category_id='food.dairy.milk'),
+                call('propose_edit_product', product_id=123456, name='X', category_id=None),
+                call('propose_create_category', parent_id='food.dairy', name='Sonstiges', synonyms=[])],
+               [say('Geht nicht.')])
+    monkeypatch.setattr(assistant.llm, 'respond', s)
+    res = _ask(client, 'Ordne zu', {'item_id': item['id']})
+    assert res['proposals'] == []
+    errors = [json.loads(i['output'])['error'] for i in s.seen[1]['input'] if i.get('type') == 'function_call_output']
+    assert len(errors) == 3 and 'Kontext' in errors[0] and 'catch-all' in errors[2]
+
+
+def test_assignment_needs_a_leaf(client, monkeypatch, item):
+    s = Script([call('propose_assign_item', item_id=item['id'], product_name='Kakao', category_id='food.dairy')],
+               [say('ok')])
+    monkeypatch.setattr(assistant.llm, 'respond', s)
+    assert _ask(client, 'x', {'item_id': item['id']})['proposals'] == []
+    assert 'kein Blatt' in s.seen[1]['input'][-1]['output']
+
+
+def test_round_limit(client, monkeypatch):
+    s = Script()
+    monkeypatch.setattr(assistant.llm, 'respond', s)
+    res = _ask(client, 'Endlosschleife')
+    assert len(s.seen) == assistant.MAX_ROUNDS and res['usage']['rounds'] == assistant.MAX_ROUNDS
+    assert res['reply']
+
+
+def test_conversation_must_end_with_the_user(client):
+    r = client.post('/api/assistant', json={'messages': [{'role': 'assistant', 'content': 'Hallo'}]})
+    assert r.status_code == 400
+    r = client.post('/api/assistant', json={'messages': [{'role': 'system', 'content': 'x'}, {'role': 'user', 'content': 'y'}]})
+    assert r.status_code == 400

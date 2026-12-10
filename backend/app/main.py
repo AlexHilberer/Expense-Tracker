@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import auth, exports, insights, stats, taxonomy, worker
+from . import assistant, auth, exports, insights, stats, taxonomy, worker
 from .api import public, router
 from .config import get_settings
 from .db import SessionLocal
@@ -47,6 +47,7 @@ app.include_router(router)
 app.include_router(stats.router)
 app.include_router(exports.router)
 app.include_router(insights.router)
+app.include_router(assistant.router)
 
 dist = get_settings().frontend_dist
 if (dist / 'index.html').exists():

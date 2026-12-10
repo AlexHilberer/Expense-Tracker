@@ -31,3 +31,16 @@ def structured(settings, *, instructions: str, content: list, schema: dict, name
         'reasoning_tokens': (u.get('output_tokens_details') or {}).get('reasoning_tokens', 0),
     }
     return json.loads(text), usage
+
+
+def respond(settings, *, instructions: str, input: list, tools: list, model: str | None = None) -> dict:
+    """One Responses API turn with function tools; returns the raw response (`output` items, `usage`)."""
+    if not settings.llm_endpoint or not settings.llm_api_key:
+        raise RuntimeError('LLM_ENDPOINT / LLM_API_KEY not configured')
+    body = {'model': model or settings.llm_model, 'instructions': instructions, 'input': input, 'tools': tools,
+            'parallel_tool_calls': True}
+    if settings.llm_reasoning_effort:
+        body['reasoning'] = {'effort': settings.llm_reasoning_effort}
+    headers = {'Content-Type': 'application/json', 'api-key': settings.llm_api_key}
+    _, _, res = request('POST', settings.llm_endpoint, headers=headers, body=body)
+    return res
