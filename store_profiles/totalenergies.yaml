@@ -1,0 +1,8 @@
+chain: totalenergies
+display_name: TotalEnergies
+version: 1
+source: hand-written 2026-12-10 (names only)
+names:
+- TotalEnergies
+- TOTAL Station
+identifiers: []

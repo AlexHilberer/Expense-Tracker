@@ -1,0 +1,9 @@
+chain: h_und_m
+display_name: H&M
+version: 1
+source: hand-written 2026-12-10 (names only)
+names:
+- H&M
+- H & M
+- Hennes & Mauritz
+identifiers: []

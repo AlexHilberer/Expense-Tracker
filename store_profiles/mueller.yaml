@@ -1,0 +1,10 @@
+chain: mueller
+display_name: Müller
+version: 1
+source: hand-written 2026-12-10 (names only)
+names:
+- Drogerie Müller
+- Müller Drogeriemarkt
+- Müller Handels
+- mueller.de
+identifiers: []

@@ -1,0 +1,9 @@
+chain: obi
+display_name: OBI
+version: 1
+source: hand-written 2026-12-10 (names only)
+names:
+- OBI Markt
+- OBI Bau
+- obi.de
+identifiers: []

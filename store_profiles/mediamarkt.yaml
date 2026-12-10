@@ -1,0 +1,9 @@
+chain: mediamarkt
+display_name: MediaMarkt
+version: 1
+source: hand-written 2026-12-10 (names only)
+names:
+- MediaMarkt
+- Media Markt
+- MEDIA MARKT
+identifiers: []

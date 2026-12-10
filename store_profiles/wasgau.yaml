@@ -1,0 +1,8 @@
+chain: wasgau
+display_name: WASGAU
+version: 1
+source: hand-written 2026-12-10 (names only)
+names:
+- WASGAU
+- Wasgau
+identifiers: []
