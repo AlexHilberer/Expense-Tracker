@@ -157,7 +157,13 @@
 - id: mobility
   name: Mobilität
   children:
-    - {id: mobility.fuel, name: Kraftstoff, synonyms: [Super, Diesel, E10]}
+    - id: mobility.fuel
+      name: Kraftstoff
+      children:
+        - {id: mobility.fuel.petrol, name: Benzin, synonyms: [Super, Super E10, E10, E5, Super Plus, Normal], replaces: [mobility.fuel]}
+        - {id: mobility.fuel.diesel, name: Diesel, synonyms: [B7, HVO, Premium Diesel]}
+        - {id: mobility.fuel.gas, name: Autogas & Erdgas, synonyms: [LPG, CNG, Flüssiggas]}
+        - {id: mobility.fuel.adblue, name: AdBlue, synonyms: [Harnstofflösung]}
     - {id: mobility.charging, name: Laden (E-Auto)}
     - {id: mobility.car_care, name: Autopflege & Zubehör, synonyms: [Wäsche, Scheibenwischwasser]}
     - {id: mobility.public_transport, name: ÖPNV & Bahn}
