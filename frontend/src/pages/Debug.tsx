@@ -55,6 +55,7 @@ function Trace({ run }: { run: Run }) {
       <p>Genutzte Lernbeispiele: {t.examples.length ? t.examples.map(e => <Link key={e} to="/receipts/$id/debug" params={{ id: String(e) }} className="link mr-1">#{e}</Link>) : 'keine'}</p>
       <p>Modell {u.model} · Tokens rein {u.input_tokens} (cached {u.cached_input_tokens}) / raus {u.output_tokens} (reasoning {u.reasoning_tokens}) · {run.seconds}s · {new Date(run.created_at).toLocaleString('de-DE')}</p>
       {t.matching && <p>Produktzuordnung: {t.matching.alias} per Alias, {t.matching.llm} per LLM, {t.matching.review} unsicher{t.matching.usage && ` · tokens ${t.matching.usage.input_tokens}/${t.matching.usage.output_tokens}`}</p>}
+      {!!t.matching?.new_categories?.length && <p>Neue Kategorien: {t.matching.new_categories.map((c: any) => c.id ? `${c.name} (${c.parent_id})` : `abgelehnt „${c.refused.name}“: ${c.reason}`).join(' · ')}</p>}
       <details><summary className="cursor-pointer">Prompt ({run.instructions?.length ?? 0} Zeichen)</summary><pre className="whitespace-pre-wrap bg-black/30 p-2 mt-1 max-h-96 overflow-auto">{run.instructions}</pre></details>
     </div>
   )

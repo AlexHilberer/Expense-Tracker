@@ -2,6 +2,7 @@
 
 v1 steps: 1) exact alias (store-specific, then global)  2) LLM batch per receipt with the product tree
 (categories and the products already filed under them), so it reuses an existing product before creating one.
+For a real gap it may propose a new leaf under an inner node (unconfirmed, the receipt goes to review).
 Fuzzy (pg_trgm) and embedding candidates are the next steps. Every decision is stored as an alias with source and
 confidence; user corrections become aliases with confidence 1.0, so the next receipt matches without the LLM.
 """
@@ -13,7 +14,7 @@ from sqlalchemy.orm import Session
 from . import quantities, taxonomy
 from .config import Settings
 from .extraction import llm
-from .models import Product, ProductAlias, Receipt, ReceiptItem
+from .models import Category, Product, ProductAlias, Receipt, ReceiptItem
 
 INSTRUCTIONS = """You map German receipt article texts to GENERIC products and categories for a personal spending tracker.
 
@@ -30,6 +31,14 @@ For each input line return:
 - product: the existing product's name when product_id is set, else a new generic German product name WITHOUT brand, store label or pack-size marketing, but keep what makes prices comparable (fat level, variety, organic): 'Weihenstephan Kakao 1L' -> 'Kakao'; 'JA! H-MILCH 1,5% 1L' -> 'H-Milch 1,5%'; 'Bio BB NL Eier 6ST' -> 'Bio-Eier'; 'Dan. Act. Dr.Me Van.' -> 'Probiotischer Joghurtdrink Vanille'. Use correct German spelling and capitalisation. Expand receipt abbreviations.
 - Keep genuinely different products apart (fat level, organic, different kind): 'H-Milch 1,5%' is not 'Vollmilch'.
 - category: the existing product's category when product_id is set, else the most specific fitting category id.
+- new_category: null in almost every case. The tree is the shared catalog; it may grow, but only for a real gap.
+  Propose {parent_id, name} ONLY for a new product when no leaf is the same KIND of product - a close neighbour
+  is not enough to force it in ('Kürbispüree' does not belong in 'Babynahrung' unless it is baby food), but a
+  fitting leaf always wins over a new one. parent_id: the most specific group from 'Groups' it belongs under.
+  name: a German shelf-style category name in the style of its siblings (plural where usual, '&' to pair close
+  kinds), never a brand, a single product or a catch-all ('Sonstiges', 'Andere', 'Diverses'). Lines of the same new
+  kind use the identical parent_id and name. Still set category to the closest existing leaf, and keep
+  confidence below 0.8 so the user reviews the new category.
 - base_unit: kg for things priced by weight or typically compared per kg, l for liquids, pcs otherwise.
 - confidence 0..1: how sure you are about product AND category. Cryptic abbreviations you cannot resolve: < 0.6.
   Even then give your best concrete guess - never a placeholder like 'Unbekanntes Produkt' or 'Haushaltsartikel'.
@@ -40,15 +49,20 @@ def normalize(raw: str) -> str:
     return re.sub(r'\s+', ' ', raw or '').strip().lower()
 
 
-def _schema(category_ids: list[str]) -> dict:
+def _schema(category_ids: list[str], group_ids: list[str]) -> dict:
     return {'type': 'object', 'additionalProperties': False, 'required': ['items'], 'properties': {'items': {
         'type': 'array', 'items': {'type': 'object', 'additionalProperties': False,
-                                   'required': ['index', 'product_id', 'product', 'category', 'base_unit', 'confidence',
-                                                'pack_size', 'pack_unit'],
+                                   'required': ['index', 'product_id', 'product', 'category', 'new_category', 'base_unit',
+                                                'confidence', 'pack_size', 'pack_unit'],
                                    'properties': {'index': {'type': 'integer'},
                                                   'product_id': {'type': ['integer', 'null']},
                                                   'product': {'type': 'string'},
                                                   'category': {'type': 'string', 'enum': category_ids},
+                                                  'new_category': {'anyOf': [{'type': 'null'}, {
+                                                      'type': 'object', 'additionalProperties': False,
+                                                      'required': ['parent_id', 'name'],
+                                                      'properties': {'parent_id': {'type': 'string', 'enum': group_ids},
+                                                                     'name': {'type': 'string'}}}]},
                                                   'base_unit': {'type': 'string', 'enum': ['kg', 'l', 'pcs']},
                                                   'confidence': {'type': 'number'},
                                                   'pack_size': {'type': ['number', 'null']},
@@ -104,6 +118,12 @@ def apply_quantities(item: ReceiptItem, pack: tuple | None, source: str | None):
     item.unit_price_normalized = q['unit_price_normalized']
 
 
+def groups(db: Session) -> dict[str, str]:
+    """Inner nodes: the places a new leaf may go (a new leaf never goes under a leaf, which may hold products)."""
+    leaves = taxonomy.leaves(db)
+    return {cid: p for cid, p in taxonomy.paths(db).items() if cid not in leaves}
+
+
 def product_tree(cat_paths: dict[str, str], products) -> str:
     by_cat: dict[str | None, list[Product]] = {}
     for p in products:
@@ -119,7 +139,7 @@ def product_tree(cat_paths: dict[str, str], products) -> str:
 
 def match_receipt(db: Session, settings: Settings, receipt: Receipt) -> dict:
     chain = (receipt.store.chain if receipt.store else None) or ''
-    todo, stats = [], {'alias': 0, 'llm': 0, 'review': 0, 'usage': None, 'reused': [], 'new': []}
+    todo, stats = [], {'alias': 0, 'llm': 0, 'review': 0, 'usage': None, 'reused': [], 'new': [], 'new_categories': []}
     for item in receipt.items:
         if item.type != 'product':
             continue
@@ -134,26 +154,32 @@ def match_receipt(db: Session, settings: Settings, receipt: Receipt) -> dict:
         else:
             todo.append(item)
     if todo:
-        cat_paths = taxonomy.leaves(db)
+        cat_paths, group_paths = taxonomy.leaves(db), groups(db)
         known = {p.id: p for p in db.scalars(select(Product).order_by(Product.name))}
         text = ('Product tree:\n' + product_tree(cat_paths, known.values())
+                + '\n\nGroups (parent_id for new_category only):\n'
+                + '\n'.join(f'{cid}: {path}' for cid, path in sorted(group_paths.items()))
                 + f'\n\nStore: {receipt.store.name if receipt.store else "unknown"}\nLines:\n'
                 + '\n'.join(f'{i}: {it.raw_text}' + (f' [{it.store_section}]' if it.store_section else '')
                             for i, it in enumerate(todo)))
         res, usage = llm.structured(settings, instructions=INSTRUCTIONS, name='products',
-                                    schema=_schema(sorted(cat_paths)),
+                                    schema=_schema(sorted(cat_paths), sorted(group_paths)),
                                     content=[{'type': 'input_text', 'text': text}])
         stats['usage'] = usage
         for r in res['items']:
             if not 0 <= r['index'] < len(todo):
                 continue
             item = todo[r['index']]
-            product = known.get(r['product_id']) or get_or_create_product(db, r['product'], r['category'],
+            category, made = r['category'], None
+            if r['product_id'] not in known and r.get('new_category'):
+                made = new_category(db, r['new_category'], stats)
+                category = made.id if made else category
+            product = known.get(r['product_id']) or get_or_create_product(db, r['product'], category,
                                                                            r['base_unit'], 'llm')
             stats['reused' if product.id in known else 'new'].append(product.name)
             conf = max(0.0, min(1.0, float(r['confidence'])))
             item.product_id, item.match_source, item.match_confidence = product.id, 'llm', conf
-            item.needs_review = conf < settings.match_auto_threshold
+            item.needs_review = conf < settings.match_auto_threshold or bool(made and not made.confirmed)
             llm_pack = quantities.to_base(r['pack_size'], r['pack_unit'])
             printed = quantities.parse_pack(item.raw_text)
             set_alias(db, item.raw_text, chain, product, 'llm', conf, printed or llm_pack,
@@ -164,6 +190,18 @@ def match_receipt(db: Session, settings: Settings, receipt: Receipt) -> dict:
     stats['review'] = sum(1 for i in receipt.items if i.needs_review)
     db.flush()
     return stats
+
+
+def new_category(db: Session, proposal: dict, stats: dict) -> Category | None:
+    """An LLM-proposed leaf, unconfirmed until the user files a product there; refused names fall back to `category`."""
+    try:
+        c = taxonomy.create_category(db, proposal['parent_id'], proposal['name'], source='llm')
+    except ValueError as e:
+        stats['new_categories'].append({'refused': proposal, 'reason': str(e)})
+        return None
+    if not any(x.get('id') == c.id for x in stats['new_categories']):
+        stats['new_categories'].append({'id': c.id, 'name': c.name, 'parent_id': c.parent_id})
+    return c
 
 
 RECATEGORIZE = """You sort generic German grocery/household products into a category tree for a personal spending tracker.

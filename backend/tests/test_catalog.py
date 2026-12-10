@@ -1,9 +1,10 @@
 """Categories created in the app: sync keeps them, names are checked, products stay in leaves."""
 import pytest
 
-from app import matching, taxonomy
+from app import matching, taxonomy, worker
 from app.config import get_settings
 from app.models import Category
+from tests.test_flow import _jpeg, _upload, fakes  # noqa: F401  (fixture reuse)
 
 
 def test_user_category_survives_sync_and_gets_a_readable_id(db, client):
@@ -71,3 +72,56 @@ def test_filing_a_product_confirms_an_llm_category(db, client):
                                            ('!!!', 'kategorie')])
 def test_slug(name, expected):
     assert taxonomy.slug(name) == expected
+
+
+# ---------------------------------------------------------------- upload LLM proposes categories
+
+def _llm_proposing(proposal, seen=None):
+    def fake(settings, *, instructions, content, schema, name='result', model=None):
+        text = content[0]['text']
+        if seen is not None:
+            seen.append((text, schema))
+        lines = text.split('Lines:\n')[1].splitlines()
+        return {'items': [{'index': i, 'product_id': None, 'product': f'Püree {i}', 'category': 'food.dairy.desserts',
+                           'new_category': proposal, 'base_unit': 'kg', 'confidence': 0.7, 'pack_size': None,
+                           'pack_unit': None} for i, _ in enumerate(lines)]}, {}
+    return fake
+
+
+def _second_product_line(fakes):
+    line = dict(fakes.receipt['lines'][0], raw_text='Kürbispüree 190g', discounts=[])
+    fakes.receipt['lines'].append(line)
+
+
+def test_upload_llm_creates_an_unconfirmed_category_shared_by_its_lines(client, fakes, monkeypatch, db):
+    _second_product_line(fakes)
+    seen = []
+    monkeypatch.setattr(matching.llm, 'structured', _llm_proposing({'parent_id': 'food.dairy', 'name': 'Pürees'}, seen))
+    up = _upload(client, _jpeg(31))
+    worker.drain()
+    text, schema = seen[0]
+    groups = text.split('Groups (parent_id for new_category only):\n')[1].split('\n\n')[0]
+    assert 'food.dairy: ' in groups and 'food.dairy.milk:' not in groups
+    group_enum = schema['properties']['items']['items']['properties']['new_category']['anyOf'][1]['properties']['parent_id']['enum']
+    assert 'food.dairy' in group_enum and 'food.dairy.milk' not in group_enum
+    cats = [c for c in client.get('/api/categories').json() if c['source'] == 'llm']
+    assert [(c['id'], c['confirmed'], c['is_leaf']) for c in cats] == [('food.dairy.puerees', False, True)]
+    rid = client.get(f"/api/uploads/{up['id']}").json()['receipts'][0]['id']
+    r = client.get(f'/api/receipts/{rid}').json()
+    assert r['status'] == 'needs_review'
+    products = [i['product'] for i in r['items'] if i['type'] == 'product']
+    assert {p['category_id'] for p in products} == {cats[0]['id']}
+    trace = client.get(f'/api/receipts/{rid}/debug').json()['runs'][0]['trace']['matching']
+    assert trace['new_categories'] == [{'id': cats[0]['id'], 'name': 'Pürees', 'parent_id': 'food.dairy'}]
+
+
+def test_refused_category_falls_back_to_the_leaf(client, fakes, monkeypatch):
+    monkeypatch.setattr(matching.llm, 'structured', _llm_proposing({'parent_id': 'food.dairy', 'name': 'Sonstiges'}))
+    up = _upload(client, _jpeg(32))
+    worker.drain()
+    assert not [c for c in client.get('/api/categories').json() if c['source'] == 'llm']
+    rid = client.get(f"/api/uploads/{up['id']}").json()['receipts'][0]['id']
+    item = next(i for i in client.get(f'/api/receipts/{rid}').json()['items'] if i['type'] == 'product')
+    assert item['product']['category_id'] == 'food.dairy.desserts'
+    trace = client.get(f'/api/receipts/{rid}/debug').json()['runs'][0]['trace']['matching']
+    assert trace['new_categories'][0]['refused']['name'] == 'Sonstiges'
