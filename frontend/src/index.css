@@ -42,6 +42,7 @@ body {
 }
 
 @media (pointer: coarse) {
+  input, textarea, select { font-size: 16px; }   /* below 16px iOS zooms the page on focus */
   main :where(button, a.link):not(table *):not(.cell) { min-height: 2.25rem; }
   .link { padding-block: 0.35rem; }
   .seg > button { padding-block: 0.5rem; }
