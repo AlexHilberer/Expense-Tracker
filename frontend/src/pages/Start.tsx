@@ -39,8 +39,6 @@ export function Start() {
   const ov = useQuery({ queryKey: ['overview', cur], queryFn: () => api.overview(cur) })
   const prev = useQuery({ queryKey: ['overview', cmp], queryFn: () => api.overview(cmp) })
   const cats = useQuery({ queryKey: ['catStats', undefined, cur], queryFn: () => api.catStats(cur) })
-  const review = useQuery({ queryKey: ['review'], queryFn: api.review })
-  const toCheck = review.data?.receipts ?? []
   const { title, sub } = label(week)
   const o = ov.data
   const perDay = o ? o.total / Math.max(elapsedDays(week), 1) : null
@@ -51,14 +49,6 @@ export function Start() {
       <CaptureBox />
       <ProcessingQueue />
 
-      {toCheck.length > 0 && (
-        <Link to="/receipts/$id" params={{ id: String(toCheck[0].id) }} search={{ review: true }}
-              className="flex items-center gap-3 rounded-2xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 hover:bg-amber-400/15">
-          <Icon name="review" className="size-5 text-amber-300" />
-          <span><b>{toCheck.length} {toCheck.length === 1 ? 'Beleg' : 'Belege'}</b> zu prüfen</span>
-          <Icon name="right" className="ml-auto size-5 text-amber-200" />
-        </Link>
-      )}
 
       <section className="card">
         <div className="flex flex-wrap items-baseline gap-x-3">
