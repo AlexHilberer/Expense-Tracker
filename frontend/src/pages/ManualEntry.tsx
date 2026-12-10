@@ -12,7 +12,7 @@ export function ManualEntry() {
   return (
     <div className="space-y-4">
       <h1 className="text-2xl md:text-3xl font-semibold tracking-tight">Beleg manuell erfassen</h1>
-      <Workspace initial={data} saveLabel="Speichern"
+      <Workspace initial={data}
                  onSave={async d => { const r = await api.manual(d); await nav({ to: '/receipts/$id', params: { id: String(r.id) } }) }} />
     </div>
   )

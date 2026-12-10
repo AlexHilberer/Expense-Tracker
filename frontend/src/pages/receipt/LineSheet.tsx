@@ -49,7 +49,7 @@ export function LineSheet({ line, item, issues, changed, onChange, onDelete, onC
           {line.type === 'product' && (
             <div className={field}>Produkt
               {!item || changed ? <span className="normal-case tracking-normal text-faint">Wird nach dem Speichern zugeordnet</span>
-                : <div className="space-y-2 normal-case tracking-normal"><ProductPicker item={item} />{onSaved && <QtyCell inline item={item} onSaved={onSaved} />}</div>}
+                : <div className="space-y-2 normal-case tracking-normal"><ProductPicker item={item} />{onSaved && <QtyCell item={item} onSaved={onSaved} />}</div>}
             </div>)}
 
           <div className="space-y-2">

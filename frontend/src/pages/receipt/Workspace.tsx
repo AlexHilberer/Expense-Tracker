@@ -125,7 +125,7 @@ export function Workspace({ receipt, initial, onSave, onSaved, saveLabel = 'Spei
             <LineTable draft={draft} setDraft={setDraft} items={items} issues={issues} selected={selLine} onSelect={selectLine} onSaved={onSaved} />
           </div>
           <div className="md:hidden">
-            <LineCards draft={draft} setDraft={setDraft} items={items} issues={issues} selected={selLine} onOpen={i => { selectLine(i); setSheet(i) }} onSaved={onSaved} />
+            <LineCards draft={draft} setDraft={setDraft} items={items} issues={issues} selected={selLine} onOpen={i => { selectLine(i); setSheet(i) }} />
           </div>
           <div className="mt-3 flex flex-wrap gap-2 px-1">
             <button className="btn-light gap-1 text-xs" onClick={addLine}><Icon name="plus" />Zeile</button>

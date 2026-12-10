@@ -11,7 +11,7 @@ function parse(input: string): { size: number; unit: string } | null {
   return { size: Number(m[1]), unit: unit === 'st' || unit === 'stk' ? 'pcs' : unit }
 }
 
-export function QtyCell({ item, onSaved, inline = false }: { item: Item; onSaved: (r: Receipt) => void; inline?: boolean }) {
+export function QtyCell({ item, onSaved }: { item: Item; onSaved: (r: Receipt) => void }) {
   const [editing, setEditing] = useState(false)
   const [value, setValue] = useState(item.pack_size ? fmtAmount(item.pack_size, item.pack_unit) : '')
   const [error, setError] = useState('')
@@ -38,11 +38,10 @@ export function QtyCell({ item, onSaved, inline = false }: { item: Item; onSaved
     : item.pack_size ? count + fmtAmount(item.pack_size, item.pack_unit) : count
   const showPrice = item.unit_price_normalized !== null && (item.amount_unit !== 'pcs' || (item.count ?? 1) > 1)
   return (
-    <button className={inline ? 'text-left text-xs text-muted hover:text-ink' : 'text-right w-full'} title={item.pack_source ? SOURCE[item.pack_source] : 'antippen, um die Packungsgröße zu setzen'}
+    <button className="text-left text-xs text-muted hover:text-ink" title={item.pack_source ? SOURCE[item.pack_source] : 'antippen, um die Packungsgröße zu setzen'}
             onClick={e => { e.stopPropagation(); setEditing(true) }}>
       {label || <span className="text-faint">+ Größe</span>}{item.pack_source === 'llm' && <sup className="text-faint">~</sup>}
-      {showPrice && (inline ? <span> · {eur(item.unit_price_normalized)}{perUnit(item.amount_unit).slice(1)}</span>
-                            : <div className="text-xs text-muted">{eur(item.unit_price_normalized)}{perUnit(item.amount_unit).slice(1)}</div>)}
+      {showPrice && <span> · {eur(item.unit_price_normalized)}{perUnit(item.amount_unit).slice(1)}</span>}
     </button>
   )
 }

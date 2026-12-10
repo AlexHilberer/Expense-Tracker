@@ -63,7 +63,7 @@ export function LineTable({ draft, setDraft, items, issues, selected, onSelect, 
                             <div className="truncate text-sm">{item.product?.name ?? <span className="text-faint">nicht zugeordnet</span>}</div>
                             <div className="truncate text-muted">{item.product?.category_path?.split(' › ').slice(-1)[0]}</div>
                           </button>
-                          {onSaved && <div className="mt-0.5"><QtyCell inline item={item} onSaved={onSaved} /></div>}
+                          {onSaved && <div className="mt-0.5"><QtyCell item={item} onSaved={onSaved} /></div>}
                         </div>}
                   </td>
                   <td className="whitespace-nowrap text-right">

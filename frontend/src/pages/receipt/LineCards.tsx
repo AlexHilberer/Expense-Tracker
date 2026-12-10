@@ -1,5 +1,5 @@
 // Small screens: receipt lines as compact cards; tapping one opens the edit sheet.
-import { eur, type Item, type Receipt, type ReceiptJson } from '../../api'
+import { eur, type Item, type ReceiptJson } from '../../api'
 import { Icon } from '../../components/Icon'
 import { NumCell, TextCell } from './cells'
 import { ADJUSTMENT_KINDS, LINE_TYPES } from './labels'
@@ -7,7 +7,7 @@ import type { Issue } from './problems'
 
 type Props = {
   draft: ReceiptJson; setDraft: (f: (d: ReceiptJson) => ReceiptJson) => void; items: (Item | undefined)[]
-  issues: Map<number, Issue[]>; selected: number | null; onOpen: (i: number) => void; onSaved?: (r: Receipt) => void
+  issues: Map<number, Issue[]>; selected: number | null; onOpen: (i: number) => void
 }
 
 const TYPE = Object.fromEntries(LINE_TYPES)

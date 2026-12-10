@@ -105,7 +105,7 @@ export function ReceiptDetail() {
         ]} />
       </header>
       <Workspace key={rid} receipt={r} initial={r.json} onSave={save} onSaved={done} aside={aside}
-                 saveLabel="Speichern" confirmLabel={!r.verified ? 'Bestätigen' : review ? 'Weiter' : undefined} />
+                 confirmLabel={!r.verified ? 'Bestätigen' : review ? 'Weiter' : undefined} />
     </div>
   )
 }

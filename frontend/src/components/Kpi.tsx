@@ -2,13 +2,12 @@ import type { ReactNode } from 'react'
 import { Icon } from './Icon'
 
 /** Change against the comparison value; for spending, up is the unwelcome direction. */
-export function Delta({ now, before, invert = false }: { now: number; before: number; invert?: boolean }) {
+export function Delta({ now, before }: { now: number; before: number }) {
   if (!before) return <span className="text-xs text-faint" title="im Vergleichszeitraum nichts ausgegeben">neu</span>
   const pct = ((now - before) / before) * 100
   const up = pct >= 0
-  const bad = invert ? !up : up
   return (
-    <span className={`inline-flex items-center gap-0.5 whitespace-nowrap text-xs font-medium ${Math.abs(pct) < 0.5 ? 'text-muted' : bad ? 'text-up' : 'text-down'}`}>
+    <span className={`inline-flex items-center gap-0.5 whitespace-nowrap text-xs font-medium ${Math.abs(pct) < 0.5 ? 'text-muted' : up ? 'text-up' : 'text-down'}`}>
       <Icon name={up ? 'up' : 'down'} className="size-3.5" />{up ? '+' : '−'}{Math.abs(pct).toLocaleString('de-DE', { maximumFractionDigits: 0 })} %
     </span>
   )
