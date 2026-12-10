@@ -1,54 +1,68 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Link, useSearch } from '@tanstack/react-router'
 import { api, eur, fmtDate } from '../api'
-import { reasonText, StatusPill } from '../components/Status'
+import { Avatar } from '../components/Avatar'
+import { Icon } from '../components/Icon'
+import { Menu } from '../components/Menu'
+import { reasonIcon, reasonText } from '../components/Status'
+import { toast, toastError } from '../components/Toast'
+
+export type ReviewSearch = { finished?: boolean }
 
 export function Review() {
+  const { finished } = useSearch({ from: '/review' })
   const q = useQuery({ queryKey: ['review'], queryFn: api.review })
   const d = q.data
   const empty = d && !d.receipts.length && !d.uploads.length
+  const act = (p: Promise<unknown>, text: string) => void p.then(() => { toast(text, { kind: 'ok' }); void q.refetch() }, toastError)
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl md:text-3xl font-semibold tracking-tight">Prüfen</h1>
-      {empty && <p className="card text-sm">Alles erledigt – nichts zu prüfen. <Link to="/" className="link">Neuen Beleg erfassen</Link></p>}
+      <div className="flex items-center gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Prüfen</h1>
+        {!!d?.receipts.length && (
+          <Link to="/receipts/$id" params={{ id: String(d.receipts[0].id) }} search={{ review: true }} className="btn ml-auto gap-1">
+            Starten<span className="tabular-nums">({d.receipts.length})</span><Icon name="right" /></Link>)}
+      </div>
+      {empty && (
+        <div className="card flex flex-col items-center gap-3 py-10 text-center">
+          <span className="grid size-14 place-items-center rounded-full bg-emerald-400/15 text-emerald-300"><Icon name="check" className="size-7" /></span>
+          <p className="text-lg font-semibold">{finished ? 'Alles geprüft' : 'Nichts zu prüfen'}</p>
+          <Link to="/" className="link flex items-center gap-1"><Icon name="capture" />Neuer Beleg</Link>
+        </div>)}
       {!!d?.receipts.length && (
-        <section className="space-y-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <h2 className="card-title">Belege prüfen ({d.receipts.length})</h2>
-            <Link to="/receipts/$id" params={{ id: String(d.receipts[0].id) }} search={{ review: true }} className="btn ml-auto">Prüfung starten →</Link>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {d.receipts.map(r => {
-              const reasons = r.review_reasons
-              return (
-                <Link key={r.id} to="/receipts/$id" params={{ id: String(r.id) }} search={{ review: true }}
-                      className="card group flex gap-3 !p-3 transition hover:ring-1 hover:ring-violet-400/40">
-                  <div className="h-28 w-20 shrink-0 overflow-hidden rounded-lg bg-white/5">
-                    {r.thumb ? <img src={r.thumb} alt="" loading="lazy" className="h-full w-full object-cover object-top opacity-80 group-hover:opacity-100" />
-                             : <div className="grid h-full place-items-center text-xs text-faint">{r.source === 'pdf' ? 'PDF' : '–'}</div>}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium">{r.store?.name ?? 'Unbekannter Markt'}</div>
-                    <div className="text-sm text-muted">{r.date ? fmtDate(r.date) : <span className="text-rose-300">ohne Datum</span>} · {eur(r.total)}</div>
-                    <ul className="mt-2 space-y-0.5 text-xs">
-                      {reasons.slice(0, 3).map((x, i) => <li key={i} className="flex gap-1.5"><span className={x.kind === 'duplicate' ? 'text-violet-300' : x.kind === 'products' ? 'text-amber-300' : 'text-rose-300'}>●</span><span className="line-clamp-1 text-muted">{reasonText(x)}</span></li>)}
-                      {reasons.length > 3 && <li className="text-faint">+ {reasons.length - 3} weitere</li>}
-                      
-                    </ul>
-                  </div>
-                </Link>
-              )
-            })}
-          </div>
-        </section>)}
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {d.receipts.map(r => (
+            <Link key={r.id} to="/receipts/$id" params={{ id: String(r.id) }} search={{ review: true }}
+                  className="card group flex gap-3 !p-3 transition hover:ring-1 hover:ring-violet-400/40">
+              <div className="h-24 w-16 shrink-0 overflow-hidden rounded-lg bg-white/5">
+                {r.thumb ? <img src={r.thumb} alt="" loading="lazy" className="h-full w-full object-cover object-top opacity-80 group-hover:opacity-100" />
+                         : <div className="grid h-full place-items-center text-faint"><Icon name={r.source === 'pdf' ? 'file' : 'receipts'} /></div>}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-start gap-2">
+                  <div className="min-w-0 flex-1 break-words font-medium">{r.store?.name ?? 'Unbekannter Markt'}</div>
+                  <Avatar who={r.added_by} />
+                </div>
+                <div className="text-sm text-muted">{r.date ? fmtDate(r.date) : 'ohne Datum'} · {eur(r.total)}</div>
+                <ul className="mt-2 flex flex-wrap gap-1.5 text-xs">
+                  {r.review_reasons.map((x, i) => {
+                    const look = reasonIcon(x)
+                    return <li key={i} className="badge bg-white/5 text-muted"><Icon name={look.icon} className={`size-3 ${look.cls}`} />{reasonText(x)}</li>
+                  })}
+                </ul>
+              </div>
+            </Link>))}
+        </div>)}
       {!!d?.uploads.length && (
         <div className="card">
-          <h2 className="card-title mb-2">Uploads mit Problemen</h2>
-          <ul className="text-sm space-y-1">{d.uploads.map(u => (
-            <li key={u.id} className="flex flex-wrap items-center gap-2 [&>*]:min-w-0"><StatusPill status={u.status} /> #{u.id} {u.documents.map(x => x.filename).join(', ')}
-              <span className="text-xs text-rose-300 truncate">{u.error}</span>
-              {u.status === 'failed' && <button className="btn-light ml-auto" onClick={() => void api.reprocess(u.id).then(() => q.refetch())}>neu verarbeiten</button>}
-              <button className="text-xs text-rose-300" onClick={() => void api.deleteUpload(u.id).then(() => q.refetch())}>verwerfen</button>
+          <h2 className="card-title mb-1 flex items-center gap-2"><Icon name="error" className="text-rose-300" />Nicht lesbar</h2>
+          <ul className="divide-y divide-line text-sm">{d.uploads.map(u => (
+            <li key={u.id} className="flex items-center gap-3 py-2">
+              <span className="min-w-0 flex-1 break-words">{u.documents.map(x => x.filename).join(', ')}</span>
+              <Menu items={[
+                { label: 'Neu erkennen', icon: 'refresh', hidden: u.status !== 'failed', onClick: () => act(api.reprocess(u.id), 'Wird neu erkannt') },
+                { label: 'Verwerfen', icon: 'trash', danger: true, onClick: () => confirm('Upload verwerfen?') && act(api.deleteUpload(u.id), 'Verworfen') },
+              ]} />
             </li>))}
           </ul>
         </div>)}

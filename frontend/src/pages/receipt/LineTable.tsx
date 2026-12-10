@@ -4,11 +4,8 @@ import type { Item, Receipt, ReceiptJson } from '../../api'
 import { ProductPicker } from '../../components/ProductPicker'
 import { QtyCell } from '../../components/QtyCell'
 import { NumCell, TextCell } from './cells'
+import { ADJUSTMENT_KINDS as ADJ_KINDS, DISCOUNT_KINDS as KINDS, LINE_TYPES as TYPES } from './labels'
 import type { Issue } from './problems'
-
-const TYPES: [string, string][] = [['product', 'Artikel'], ['deposit', 'Pfand'], ['deposit_return', 'Pfand zurück'], ['fee', 'Gebühr'], ['other', 'Sonstiges']]
-const KINDS: [string, string][] = [['markdown_sticker', 'Reduziert'], ['promo', 'Aktion'], ['app_coupon', 'App-Coupon'], ['store_coupon', 'Coupon'], ['free_item', 'Gratis'], ['other', 'Sonstiges']]
-const ADJ_KINDS: [string, string][] = [['store_coupon', 'Coupon'], ['partner_coupon', 'Partner-Coupon'], ['app_coupon', 'App-Coupon'], ['promo', 'Aktion'], ['other', 'Sonstiges']]
 
 type Props = {
   draft: ReceiptJson; setDraft: (f: (d: ReceiptJson) => ReceiptJson) => void; items: (Item | undefined)[]

@@ -14,7 +14,7 @@ import { ProductDetail, Products } from './pages/Products'
 import { ReceiptDetail, type ReceiptSearch } from './pages/ReceiptDetail'
 import { Start } from './pages/Start'
 import { Receipts } from './pages/Receipts'
-import { Review } from './pages/Review'
+import { Review, type ReviewSearch } from './pages/Review'
 import './queue'
 
 const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
@@ -34,7 +34,8 @@ const routes = [
   createRoute({ getParentRoute: () => root, path: '/receipts/$id', component: ReceiptDetail,
                 validateSearch: (s: Record<string, unknown>): ReceiptSearch => ({ review: s.review === true || s.review === 'true' || undefined }) }),
   createRoute({ getParentRoute: () => root, path: '/receipts/$id/debug', component: Debug }),
-  createRoute({ getParentRoute: () => root, path: '/review', component: Review }),
+  createRoute({ getParentRoute: () => root, path: '/review', component: Review,
+                validateSearch: (s: Record<string, unknown>): ReviewSearch => ({ finished: s.finished === true || s.finished === 'true' || undefined }) }),
   createRoute({ getParentRoute: () => root, path: '/products', component: Products }),
   createRoute({ getParentRoute: () => root, path: '/products/$id', component: ProductDetail }),
 ]

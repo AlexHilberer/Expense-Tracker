@@ -6,12 +6,10 @@ export type Issue = { level: 'error' | 'warn'; text: string }
 export type Problem = { key: string; level: 'error' | 'warn' | 'uncovered'; text: string; line?: number; row?: string }
 
 const LINE_TEXT: Record<string, string> = {
-  ocr_crosscheck: 'Betrag steht nicht in der Bonzeile', qty_x_price: 'Menge × Einzelpreis ≠ Betrag',
-  source_rows: 'Kein Bezug zu einer Bonzeile',
+  ocr_crosscheck: 'Betrag nicht im Bon', qty_x_price: 'Menge × Preis ≠ Betrag', source_rows: 'Bonzeile fehlt',
 }
 const RECEIPT_TEXT: Record<string, string> = {
-  total_present: 'Die Summe fehlt', sum: 'Die Positionen ergeben nicht die Summe',
-  ocr_crosscheck: 'Ein Betrag steht so nicht auf dem Bon', source_rows: 'Zeilenbezug fehlt',
+  total_present: 'Summe fehlt', sum: 'Summe passt nicht', ocr_crosscheck: 'Betrag nicht im Bon', source_rows: 'Bonzeile fehlt',
 }
 
 export const lineRows = (l: ReceiptJson['lines'][number]): string[] =>
@@ -33,7 +31,7 @@ export function analyse(draft: ReceiptJson, v: Validation | null, items: (Item |
   }
   items.forEach((it, i) => {
     if (it?.needs_review) {
-      const text = `Produkt unsicher (${Math.round((it.match_confidence ?? 0) * 100)} %)`
+      const text = 'Produkt unsicher'
       add(i, { level: 'warn', text })
       problems.push({ key: `match-${i}`, level: 'warn', line: i, text: `${draft.lines[i]?.raw_text}: ${text}` })
     }

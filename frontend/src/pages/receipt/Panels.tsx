@@ -1,12 +1,12 @@
 import type { ReceiptJson } from '../../api'
-import { MARK_COLOR, type RowMark } from '../../components/ReceiptImage'
+import { Icon } from '../../components/Icon'
 import { TextCell } from './cells'
 import type { Problem } from './problems'
 
 export function HeaderFields({ draft, set }: { draft: ReceiptJson; set: (k: string, v: unknown) => void }) {
   const field = 'flex flex-col gap-0.5 text-[11px] uppercase tracking-wide text-muted'
   return (
-    <div className="grid grid-cols-2 md:grid-cols-[2fr_2fr_1.2fr_1fr] gap-x-3 gap-y-2">
+    <div className="grid grid-cols-2 gap-x-3 gap-y-2 md:grid-cols-[2fr_2fr_1.2fr_1fr]">
       <label className={field}>Markt<TextCell label="Markt" className="!border-line" value={draft.store_chain} onChange={v => set('store_chain', v)} /></label>
       <label className={field}>Adresse<TextCell label="Adresse" className="!border-line" value={draft.store_address} onChange={v => set('store_address', v || null)} /></label>
       <label className={field}>Datum<input type="date" aria-label="Datum" className={`cell !border-line ${draft.date ? '' : '!border-rose-400/70'}`} value={draft.date ?? ''} onChange={e => set('date', e.target.value || null)} /></label>
@@ -16,30 +16,24 @@ export function HeaderFields({ draft, set }: { draft: ReceiptJson; set: (k: stri
   )
 }
 
-const LEVEL: Record<Problem['level'], RowMark> = { error: 'error', warn: 'warn', uncovered: 'uncovered' }
+const LOOK: Record<Problem['level'], { icon: 'alert' | 'tag' | 'plus'; cls: string }> = {
+  error: { icon: 'alert', cls: 'text-rose-300' }, warn: { icon: 'tag', cls: 'text-amber-300' }, uncovered: { icon: 'plus', cls: 'text-violet-300' },
+}
 
 export function ProblemList({ problems, active, onPick, onAdopt }: {
   problems: Problem[]; active: string | null; onPick: (p: Problem) => void; onAdopt: (row: string) => void
 }) {
-  if (!problems.length) return <p className="text-sm text-emerald-300">✓ Keine Auffälligkeiten – alle Prüfungen bestanden.</p>
-  const n = (l: Problem['level']) => problems.filter(p => p.level === l).length
+  if (!problems.length) return <p className="flex items-center gap-2 text-sm text-emerald-300"><Icon name="check" />Alles in Ordnung</p>
   return (
-    <div>
-      <div className="mb-2 flex flex-wrap gap-3 text-xs text-muted">
-        {n('error') > 0 && <span><b className="text-rose-300">{n('error')}</b> Probleme</span>}
-        {n('warn') > 0 && <span><b className="text-amber-300">{n('warn')}</b> unsicher</span>}
-        {n('uncovered') > 0 && <span><b className="text-violet-300">{n('uncovered')}</b> Bonzeilen nicht erfasst</span>}
-      </div>
-      <ul className="max-h-40 space-y-1 overflow-y-auto pr-1">
-        {problems.map(p => (
-          <li key={p.key} className={`flex items-center gap-2 rounded-lg px-2 py-1 text-sm ${active === p.key ? 'bg-white/10' : 'hover:bg-white/5'}`}>
-            <span className="size-2 shrink-0 rounded-full" style={{ background: MARK_COLOR[LEVEL[p.level]] }} />
-            <button className="min-w-0 flex-1 truncate text-left" onClick={() => onPick(p)} title={p.text}>
-              {p.level === 'uncovered' ? <><span className="text-violet-300">Nicht erfasst:</span> <span className="font-mono text-xs">{p.text}</span></> : p.text}
-            </button>
-            {p.level === 'uncovered' && p.row && <button className="btn-light !px-2 !py-0.5 text-xs" onClick={() => onAdopt(p.row!)}>Als Zeile übernehmen</button>}
-          </li>))}
-      </ul>
-    </div>
+    <ul className="max-h-48 space-y-1 overflow-y-auto pr-1">
+      {problems.map(p => (
+        <li key={p.key} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm ${active === p.key ? 'bg-white/10' : 'hover:bg-white/5'}`}>
+          <Icon name={LOOK[p.level].icon} className={`size-4 ${LOOK[p.level].cls}`} />
+          <button className="min-w-0 flex-1 break-words text-left" onClick={() => onPick(p)}>
+            {p.level === 'uncovered' ? <><span className="text-violet-300">Fehlt: </span><span className="font-mono text-xs">{p.text}</span></> : p.text}
+          </button>
+          {p.level === 'uncovered' && p.row && <button className="btn-light gap-1 !px-2 !py-1 text-xs" onClick={() => onAdopt(p.row!)}><Icon name="plus" />Übernehmen</button>}
+        </li>))}
+    </ul>
   )
 }

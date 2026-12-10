@@ -99,7 +99,7 @@ await visit('/capture', 'uploads-mobile', { mobile: true })
 await visit('/receipts', 'receipts', { check: async p => { if ((await p.locator('tbody tr').count()) < 1) throw new Error('no rows') } })
 await visit('/review', 'review', {
   check: async p => {
-    if (review) await p.getByText('Prüfung starten').waitFor()
+    if (review) await p.getByRole('link', { name: /^Starten/ }).waitFor()
     if (await p.getByText('Unsichere Produktzuordnungen').count()) throw new Error('second review list still shown')
   },
 })
@@ -126,27 +126,38 @@ const reviewPhoto = receipts.find(r => r.status === 'needs_review' && r.source =
 if (reviewPhoto) await visit(`/receipts/${reviewPhoto.id}?review=true`, 'receipt-review', {
   check: async p => {
     await p.locator('polygon').first().waitFor()
-    await p.getByText('Prüfmodus').waitFor()
+    await p.getByText(/^\d+ \/ \d+$/).waitFor()                 // review progress
     for (const word of ['MwSt', 'Uhrzeit']) if (await p.getByText(word).count()) throw new Error(`${word} still shown`)
     const lines = () => p.locator('tr[data-line]').count()
     const before = await lines()
     const amount = p.getByLabel('Betrag').first()
     await amount.fill('99,99')                                  // edit -> footer difference + live re-check
-    await p.getByText(/Differenz/).waitFor({ timeout: 3000 })
+    await p.getByText(/^Δ/).waitFor({ timeout: 3000 })
     await p.waitForTimeout(900)
     if ((await p.locator('polygon[data-mark="error"]').count()) < 1) throw new Error('edited line not marked as problem on the photo')
-    if ((await p.getByText('Betrag steht nicht in der Bonzeile').count()) < 1) throw new Error('no problem text on the edited line')
+    if ((await p.getByText('Betrag nicht im Bon').count()) < 1) throw new Error('no problem text on the edited line')
     await p.locator('polygon[data-mark="error"]').first().click()
     if ((await p.locator('polygon[data-hl="1"]').count()) < 1) throw new Error('photo click selected nothing')
-    const adopt = p.getByRole('button', { name: 'Als Zeile übernehmen' }).first()
+    const adopt = p.getByRole('button', { name: 'Übernehmen' }).first()
     if (await adopt.count()) { await adopt.click(); if ((await lines()) !== before + 1) throw new Error('adopting a row added no line') }
-    await p.getByRole('button', { name: 'Verwerfen' }).click()
+    p.once('dialog', d => void d.accept())
+    await p.getByRole('button', { name: 'Änderungen verwerfen' }).click()
     if ((await lines()) !== before) throw new Error('discard did not restore the lines')
+  },
+})
+if (reviewPhoto) await visit(`/receipts/${reviewPhoto.id}?review=true`, 'receipt-review-mobile', {
+  mobile: true,
+  check: async p => {
+    await p.locator('li button[data-line]').first().click()     // line card -> edit sheet
+    await p.getByRole('dialog', { name: 'Zeile bearbeiten' }).waitFor()
+    await p.getByRole('button', { name: 'Fertig' }).click()
+    await p.getByRole('button', { name: /Foto/ }).first().click()
+    await p.locator('polygon').first().waitFor()
   },
 })
 const noDate = receipts.find(r => !r.date)
 if (noDate) await visit(`/receipts/${noDate.id}`, 'receipt-no-date', {
-  check: async p => { await p.getByText('Kein Datum auf dem Beleg').waitFor({ timeout: 5000 }) },
+  check: async p => { await p.getByText('Datum fehlt').waitFor({ timeout: 5000 }) },
 })
 await visit('/review', 'review-date-prompt', {
   check: async p => { if (noDate) await p.getByText('ohne Datum').first().waitFor({ timeout: 5000 }) },
