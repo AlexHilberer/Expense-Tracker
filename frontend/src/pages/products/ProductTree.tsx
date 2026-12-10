@@ -176,7 +176,7 @@ function ProductEditor({ product, categoryId, categories, allNames, onDone, onSa
   )
 }
 
-function NameForm({ initial = '', label, onSubmit, onCancel }: { initial?: string; label: string; onSubmit: (name: string) => void; onCancel: () => void }) {
+export function NameForm({ initial = '', label, onSubmit, onCancel }: { initial?: string; label: string; onSubmit: (name: string) => void; onCancel: () => void }) {
   const [name, setName] = useState(initial)
   return (
     <form className="my-1 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-white/5 p-2 text-sm"

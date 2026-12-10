@@ -10,7 +10,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from .auth import require_user
-from . import services, taxonomy
+from . import services, stats, taxonomy
 from .extraction import images, pdf, validate
 from .config import get_settings
 from .db import get_db
@@ -40,7 +40,9 @@ def _get(db: Session, model, id_):
 
 # ---------------------------------------------------------------- serializers
 def store_json(s: Store | None):
-    return s and {'id': s.id, 'name': s.name, 'chain': s.chain, 'address': s.address}
+    """`market`: the chain name the UI shows; `name`: as printed."""
+    return s and {'id': s.id, 'name': s.name, 'chain': s.chain, 'address': s.address,
+                  'market': s.market.name if s.market else None, 'market_id': s.market_id}
 
 
 def added_by_json(x: Upload | Receipt):
@@ -68,7 +70,7 @@ def item_json(i: ReceiptItem, cat_paths: dict):
             'count': _f(i.count), 'pack_size': _f(i.pack_size), 'pack_unit': i.pack_unit, 'pack_source': i.pack_source,
             'amount': _f(i.amount), 'amount_unit': i.amount_unit, 'unit_price_normalized': _f(i.unit_price_normalized),
             'match_source': i.match_source, 'match_confidence': i.match_confidence,
-            'remember_store': i.receipt.store.name if i.receipt.store and i.receipt.store.chain else None,
+            'remember_store': stats.store_label(i.receipt.store) if i.receipt.store and i.receipt.store.chain else None,
             'product': p and {'id': p.id, 'name': p.name, 'category_id': p.category_id,
                               'category_path': cat_paths.get(p.category_id)},
             'discounts': [{'id': d.id, 'raw_text': d.raw_text, 'amount': _f(d.amount), 'percent': d.percent,

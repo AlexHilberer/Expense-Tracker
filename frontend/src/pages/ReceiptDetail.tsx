@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { api, eur, fmtDate, type Receipt, type ReceiptJson } from '../api'
+import { useState } from 'react'
+import { api, eur, fmtDate, type Receipt, type ReceiptJson, storeName } from '../api'
 import { Avatar } from '../components/Avatar'
 import { DatePrompt } from '../components/DatePrompt'
 import { DuplicateCard } from '../components/DuplicateCard'
 import { Icon } from '../components/Icon'
+import { MarketSelect } from '../components/MarketSelect'
 import { Menu } from '../components/Menu'
 import { StatusPill } from '../components/Status'
 import { toast, toastError } from '../components/Toast'
@@ -29,6 +31,7 @@ export function ReceiptDetail() {
     if (next) await nav({ to: '/receipts/$id', params: { id: String(next) }, search: { review: true } })
     else await nav({ to: '/review', search: { finished: true } })
   }
+  const [pickMarket, setPickMarket] = useState(false)
   const act = useMutation({
     mutationFn: (f: () => Promise<Receipt>) => f(),
     onSuccess: r => { done(r); if (review && r.status !== 'needs_review') void goNext() },
@@ -74,7 +77,7 @@ export function ReceiptDetail() {
       <header className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="break-words text-2xl font-semibold tracking-tight md:text-3xl">{r.store?.name ?? 'Unbekannter Markt'}</h1>
+            <h1 className="break-words text-2xl font-semibold tracking-tight md:text-3xl">{storeName(r.store)}</h1>
             <StatusPill status={r.status} />
             {r.verified && <span className="badge bg-emerald-400/15 text-emerald-300"><Icon name="check" className="size-3" />Bestätigt</span>}
           </div>
@@ -84,8 +87,15 @@ export function ReceiptDetail() {
             {r.segment > 0 && <>· <span>Bon {r.segment + 1}</span></>}
             {r.added_by?.name && <span className="flex items-center gap-1">· <Avatar who={r.added_by} className="!size-5" />{r.added_by.name.split(' ')[0]}</span>}
           </div>
+          {pickMarket && r.store && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
+              <span className="break-words">„{r.store.name}“ gehört zu</span>
+              <MarketSelect storeId={r.store.id} marketId={r.store.market_id} />
+              <button className="link" onClick={() => setPickMarket(false)}>Fertig</button>
+            </div>)}
         </div>
         <Menu items={[
+          { label: 'Markt ändern', icon: 'edit', hidden: !r.store, onClick: () => setPickMarket(true) },
           { label: 'Zweitmeinung', icon: 'sparkles', hidden: !r.has_second_opinion, onClick: () => act.mutate(() => api.useSecondOpinion(rid)) },
           { label: 'Neu erkennen', icon: 'refresh', hidden: !r.upload_id,
             onClick: () => confirm('Neu erkennen? Korrekturen gehen verloren.') && void api.reprocess(r.upload_id!).then(() => nav({ to: '/' }), toastError) },

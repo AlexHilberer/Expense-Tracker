@@ -43,7 +43,7 @@ def db(migrated):
     from app.db import SessionLocal, engine
     with engine().begin() as c:
         c.execute(text('TRUNCATE uploads, documents, receipts, receipt_items, item_discounts, receipt_adjustments, '
-                       'extraction_runs, product_aliases, products, stores, jobs, ocr_cache, categories CASCADE'))
+                       'extraction_runs, product_aliases, products, stores, markets, jobs, ocr_cache, categories CASCADE'))
     s = SessionLocal()
     taxonomy.sync(s, get_settings().taxonomy_file)
     yield s

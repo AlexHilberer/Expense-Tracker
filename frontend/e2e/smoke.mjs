@@ -87,8 +87,17 @@ await visit('/analyse?p=month', 'analyse-export', {
 await visit('/analyse?view=insights', 'analyse-insights', {
   check: async p => {
     await p.getByRole('heading', { name: 'Wochentage' }).waitFor()
-    await p.getByRole('heading', { name: 'Regelmäßig gekauft' }).waitFor()
-    await p.getByRole('heading', { name: 'Günstigster Markt' }).waitFor()
+    await p.getByRole('heading', { name: 'Günstigster Markt', exact: true }).waitFor()
+  },
+})
+await visit('/analyse?view=insights&from=2026-01-01', 'insights-price-mobile', {
+  mobile: true,
+  check: async p => {
+    await p.getByRole('button', { name: 'Produkte wählen' }).click()
+    await p.getByRole('button', { name: /Molkerei/ }).click()
+    await p.getByRole('button', { name: /^Alle in Molkerei/ }).click()
+    await p.locator('section', { hasText: 'Preisentwicklung' }).locator('canvas').waitFor()
+    await p.getByText('Günstigster Markt für die Auswahl').waitFor()
   },
 })
 await visit(`/analyse?p=week&sel=${today}`, 'analyse-day')
@@ -97,6 +106,18 @@ await visit('/analyse?view=range', 'analyse-range', {
   check: async p => {
     await p.locator('canvas').first().waitFor()
     if ((await p.locator('tbody tr').count()) < 2) throw new Error('pivot table empty')
+  },
+})
+await visit('/analyse?view=range&from=2026-01-01', 'range-categories-mobile', {
+  mobile: true,
+  check: async p => {
+    await p.getByRole('button', { name: 'Alle Kategorien' }).click()
+    await p.getByRole('button', { name: 'Keine' }).click()
+    await p.getByText('Keine Kategorie gewählt.').waitFor()
+    await p.getByRole('group', { name: 'Kategorien wählen' }).getByLabel(/Molkerei/).check()
+    await p.waitForFunction(() => document.querySelectorAll('tbody tr').length === 1)
+    const row = await p.locator('tbody tr').first().innerText()
+    if (!row.includes('Molkerei')) throw new Error(`range table should only show the chosen category, got ${row}`)
   },
 })
 await visit('/analyse?view=range&by=store&g=month&from=2026-06-01', 'analyse-stores', {
@@ -269,6 +290,14 @@ await visit('/products', 'products-tree', {
   },
 })
 if (products[0]) await visit(`/products/${products[0].id}`, 'product')
+await visit('/products', 'markets-mobile', {
+  mobile: true,
+  check: async p => {
+    await p.getByRole('button', { name: 'Märkte' }).click()
+    await p.getByRole('button', { name: /^Netto \d+ Belege/ }).click()
+    await p.getByRole('combobox', { name: /^Markt für / }).first().waitFor()
+  },
+})
 await visit('/receipts/new', 'manual-entry')
 
 {

@@ -2,7 +2,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { api, eur, type Upload } from '../api'
+import { api, eur, type Upload, storeName } from '../api'
 import { list, subscribe, type Queued } from '../queue'
 import { Avatar } from './Avatar'
 import { Icon } from './Icon'
@@ -55,8 +55,8 @@ function announce(u: Upload) {
   if (u.status === 'duplicate_file') return toast('Foto schon hochgeladen', { kind: 'warn' })
   const r = u.receipts[0]
   if (u.receipts.some(x => x.status === 'needs_review'))
-    return toast(`${r?.store?.name ?? 'Beleg'} prüfen`, { kind: 'warn', to: `/receipts/${r.id}`, search: { review: true } })
-  toast(`${r?.store?.name ?? 'Beleg'} · ${eur(r?.total ?? null)}`, { kind: 'ok', to: r ? `/receipts/${r.id}` : undefined })
+    return toast(`${storeName(r?.store, 'Beleg')} prüfen`, { kind: 'warn', to: `/receipts/${r.id}`, search: { review: true } })
+  toast(`${storeName(r?.store, 'Beleg')} · ${eur(r?.total ?? null)}`, { kind: 'ok', to: r ? `/receipts/${r.id}` : undefined })
 }
 
 export function ProcessingQueue() {

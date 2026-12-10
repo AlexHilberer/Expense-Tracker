@@ -7,7 +7,7 @@ export function HeaderFields({ draft, set }: { draft: ReceiptJson; set: (k: stri
   const field = 'flex flex-col gap-0.5 text-[11px] uppercase tracking-wide text-muted'
   return (
     <div className="grid grid-cols-2 gap-x-3 gap-y-2 md:grid-cols-[2fr_2fr_1.2fr_1fr]">
-      <label className={field}>Markt<TextCell label="Markt" className="!border-line" value={draft.store_chain} onChange={v => set('store_chain', v)} /></label>
+      <label className={field}>Name auf Bon<TextCell label="Name auf Bon" className="!border-line" value={draft.store_chain} onChange={v => set('store_chain', v)} /></label>
       <label className={field}>Adresse<TextCell label="Adresse" className="!border-line" value={draft.store_address} onChange={v => set('store_address', v || null)} /></label>
       <label className={field}>Datum<input type="date" aria-label="Datum" className={`cell !border-line ${draft.date ? '' : '!border-rose-400/70'}`} value={draft.date ?? ''} onChange={e => set('date', e.target.value || null)} /></label>
       <label className={field}>Summe<input aria-label="Summe" inputMode="decimal" className="cell !border-line text-right font-semibold" value={draft.total ?? ''}

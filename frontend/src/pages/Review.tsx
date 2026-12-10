@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearch } from '@tanstack/react-router'
-import { api, eur, fmtDate } from '../api'
+import { api, eur, fmtDate, storeName } from '../api'
 import { Avatar } from '../components/Avatar'
 import { Icon } from '../components/Icon'
 import { Menu } from '../components/Menu'
@@ -41,7 +41,7 @@ export function Review() {
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-start gap-2">
-                  <div className="min-w-0 flex-1 break-words font-medium">{r.store?.name ?? 'Unbekannter Markt'}</div>
+                  <div className="min-w-0 flex-1 break-words font-medium">{storeName(r.store)}</div>
                   <Avatar who={r.added_by} />
                 </div>
                 <div className="text-sm text-muted">{r.date ? fmtDate(r.date) : 'ohne Datum'} · {eur(r.total)}</div>

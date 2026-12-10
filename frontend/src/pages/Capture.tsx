@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
-import { api, eur, type Upload } from '../api'
+import { api, eur, type Upload, storeName } from '../api'
 import { Avatar } from '../components/Avatar'
 import { CaptureBox } from '../components/CaptureBox'
 import { Icon } from '../components/Icon'
@@ -26,7 +26,7 @@ function UploadRow({ u, refetch }: { u: Upload; refetch: () => void }) {
         <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-sm">
           {u.receipts.length ? u.receipts.map(r => (
             <Link key={r.id} to="/receipts/$id" params={{ id: String(r.id) }} search={r.status === 'needs_review' ? { review: true } : {}} className="link">
-              {r.store?.name ?? 'Beleg'} · {eur(r.total)}
+              {storeName(r.store, 'Beleg')} · {eur(r.total)}
             </Link>)) : u.stage === 'done' ? <span className="min-w-0 text-muted [overflow-wrap:anywhere]">{u.documents.map(x => x.filename).join(', ')}</span>
                                            : <span className="text-muted">Wird verarbeitet</span>}
         </div>

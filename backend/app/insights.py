@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 from .auth import require_user
 from .db import get_db
 from .models import Product, Receipt, ReceiptItem
-from .stats import _counted, _store_labels, _store_name
+from .stats import _counted, store_label
 
 router = APIRouter(prefix='/api/stats', dependencies=[Depends(require_user)])
 
@@ -45,7 +45,7 @@ def _comparable(items: list[ReceiptItem]) -> list[ReceiptItem]:
     return [i for i in priced if i.amount_unit == unit]
 
 
-def basket(receipts: list[Receipt], labels: dict[str, str]) -> dict:
+def basket(receipts: list[Receipt]) -> dict:
     totals = [r for r in receipts if r.total is not None]
     dated = sorted(r.purchase_date for r in totals if r.purchase_date)
     weeks = max((dated[-1] - dated[0]).days + 1, 7) / 7 if dated else 1
@@ -54,7 +54,7 @@ def basket(receipts: list[Receipt], labels: dict[str, str]) -> dict:
             'avg_items': round(_mean([sum(1 for i in r.items if i.type == 'product') for r in totals]), 1) if totals else None,
             'per_week': round(len(totals) / weeks, 1),
             'biggest': biggest and {'id': biggest.id, 'date': biggest.purchase_date and biggest.purchase_date.isoformat(),
-                                    'store': labels.get(_store_name(biggest.store), _store_name(biggest.store)), 'total': float(biggest.total)}}
+                                    'store': store_label(biggest.store), 'total': float(biggest.total)}}
 
 
 def weekdays(receipts: list[Receipt]) -> list[dict]:
@@ -66,13 +66,13 @@ def weekdays(receipts: list[Receipt]) -> list[dict]:
     return [{**row, 'total': round(row['total'], 2)} for row in rows]
 
 
-def store_compare(groups: dict[int, list[ReceiptItem]], labels: dict[str, str]) -> list[dict]:
+def store_compare(groups: dict[int, list[ReceiptItem]]) -> list[dict]:
     out = []
     for items in groups.values():
         priced = _comparable(items)
         per_store = defaultdict(list)
         for i in priced:
-            per_store[labels.get(_store_name(i.receipt.store), _store_name(i.receipt.store))].append(i)
+            per_store[store_label(i.receipt.store)].append(i)
         if len(per_store) < 2:
             continue
         avg = {s: _mean([_normal_unit(i) for i in its]) for s, its in per_store.items()}
@@ -107,8 +107,8 @@ def insights(date_from: date | None = None, date_to: date | None = None, db: Ses
         selectinload(ReceiptItem.product), selectinload(ReceiptItem.discounts),
         selectinload(ReceiptItem.receipt).selectinload(Receipt.store)), date_from, date_to)).all()
     receipts = db.scalars(_counted(select(Receipt).options(selectinload(Receipt.store), selectinload(Receipt.items)), date_from, date_to)).all()
-    labels, groups = _store_labels(db), _by_product(items)
-    return {'basket': basket(receipts, labels), 'weekdays': weekdays(receipts), 'store_compare': store_compare(groups, labels),
+    groups = _by_product(items)
+    return {'basket': basket(receipts), 'weekdays': weekdays(receipts), 'store_compare': store_compare(groups),
             'new_products': new_products(db, items, date_from, date_to)}
 
 
@@ -137,10 +137,10 @@ def prices(category_id: str | None = None, product_ids: list[int] = Query([]), d
         return {'unit': None, 'series': [], 'stores': [], 'products': 0, 'skipped': 0}
     items = db.scalars(_counted(stmt, date_from, date_to)).all()
     used = _comparable(items)
-    by_bucket, by_store, labels = defaultdict(list), defaultdict(list), _store_labels(db)
+    by_bucket, by_store = defaultdict(list), defaultdict(list)
     for i in used:
         by_bucket[_bucket(i.receipt.purchase_date, granularity)].append(i)
-        by_store[labels.get(_store_name(i.receipt.store), _store_name(i.receipt.store))].append(i)
+        by_store[store_label(i.receipt.store)].append(i)
     return {'unit': used[0].amount_unit if used else None,
             'series': [{'bucket': b.isoformat(), **_prices(its)} for b, its in sorted(by_bucket.items())],
             'stores': sorted(({'store': s, **_prices(its)} for s, its in by_store.items()), key=lambda r: r['normal']),

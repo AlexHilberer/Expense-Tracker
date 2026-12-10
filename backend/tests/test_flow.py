@@ -59,6 +59,8 @@ class FakePipeline:
 
 
 def fake_llm(settings, *, instructions, content, schema, name='result', model=None):
+    if name == 'market':                                           # unknown chain: new market named as printed
+        return {'market_id': None, 'new_name': content[0]['text'].split('\n')[0].removeprefix('Printed name: ')}, {}
     assert name == 'products'
     text = content[0]['text']
     lines = text.split('Lines:\n')[1].splitlines()
@@ -477,7 +479,7 @@ def test_insights_find_the_cheaper_store_rhythm_and_new_products(client, fakes):
         worker.drain()
     res = client.get('/api/stats/insights', params={'date_from': '2026-11-01', 'date_to': '2026-11-30'}).json()
     cmp = res['store_compare'][0]
-    assert cmp['name'] == 'Kakao' and cmp['cheapest'] == 'Netto Marken-Discount' and cmp['saving'] == 1.1
+    assert cmp['name'] == 'Kakao' and cmp['cheapest'] == 'Netto' and cmp['saving'] == 1.1
     assert res['basket']['receipts'] == 4 and res['basket']['biggest']['total'] == 1.6
     assert sum(d['receipts'] for d in res['weekdays']) == 4 and res['weekdays'][6]['receipts'] == 4      # all four are Sundays
     assert res['new_products']['count'] == 1 and res['new_products']['top'][0]['name'] == 'Kakao'

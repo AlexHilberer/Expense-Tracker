@@ -1,5 +1,8 @@
 // Typed client for the FastAPI backend (/api).
-export type Store = { id: number; name: string; chain: string | null; address: string | null }
+export type Store = { id: number; name: string; chain: string | null; address: string | null; market: string | null; market_id: number | null }
+export type Market = { id: number; name: string; receipts: number; total: number; stores: { id: number; name: string; address: string | null }[] }
+/** The market (chain) a receipt counts under; the printed name only when it has none. */
+export const storeName = (s: Store | null | undefined, fallback = 'Unbekannter Markt') => s ? s.market ?? s.name : fallback
 export type Reason = { kind: 'check' | 'duplicate' | 'products'; check?: string; detail?: string; level?: string; receipt_id?: number; count?: number; candidates?: number[] }
 export type Check = { check: string; status: 'pass' | 'fail' | 'skip'; detail: string; lines?: number[]; rows?: string[] }
 export type Validation = { ok: boolean; checks: Check[]; uncovered_rows?: string[] }
@@ -38,7 +41,7 @@ export type Receipt = Omit<ReceiptSummary, 'items'> & {
 }
 export type Run = {
   id: number; created_at: string; method: string; rows: Row[] | null; pages: Page[]; instructions: string
-  trace: { chain: string | null; detected_by: string | null; profile_version: number | null; examples: number[]; matching?: any }
+  trace: { chain: string | null; detected_by: string | null; profile_version: number | null; examples: number[]; matching?: any; market?: { how: string; market: string | null } }
   usage: Record<string, any>; result: ReceiptJson; validation: Validation
   second_opinion: { method: string; receipt?: ReceiptJson; validation?: Validation; usage?: any; seconds?: number; error?: string } | null
   seconds: number
@@ -145,6 +148,10 @@ export const api = {
   overview: (p: { date_from?: string; date_to?: string } = {}) => req<Overview>('GET', `/api/stats/overview${qs(p)}`),
   catStats: (p: { parent?: string; date_from?: string; date_to?: string }) => req<CatStat[]>('GET', `/api/stats/categories${qs(p)}`),
   catItems: (p: { category_id?: string; limit?: number } & Range) => req<TopProduct[]>('GET', `/api/stats/category-items${qs(p)}`),
+  markets: () => req<Market[]>('GET', '/api/markets'),
+  renameMarket: (id: number, name: string) => req<{ id: number; name: string; merged: boolean }>('PUT', `/api/markets/${id}`, { name }),
+  deleteMarket: (id: number) => req<{ deleted: number }>('DELETE', `/api/markets/${id}`),
+  setStoreMarket: (storeId: number, body: { market_id: number } | { name: string }) => req<{ id: number; name: string }>('PUT', `/api/stores/${storeId}/market`, body),
   insights: (p: Range) => req<Insights>('GET', `/api/stats/insights${qs(p)}`),
   prices: (p: { category_id?: string; product_ids?: number[]; granularity: 'week' | 'month' } & Range) => req<Prices>('GET', `/api/stats/prices${qs(p)}`),
   timeseries: (p: { granularity?: 'day' | 'week' | 'month'; by?: 'none' | 'category' | 'store'; categories?: string[] } & Range) => req<TsRow[]>('GET', `/api/stats/timeseries${qs(p)}`),

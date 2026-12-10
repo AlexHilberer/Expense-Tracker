@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
-import { api, eur } from '../api'
+import { api, eur, storeName } from '../api'
 import { Avatar } from '../components/Avatar'
 import { Icon } from '../components/Icon'
 import { StatusPill } from '../components/Status'
@@ -44,7 +44,7 @@ export function Receipts() {
                   {r.date ? <><div className="text-base font-semibold text-ink">{r.date.slice(8, 10)}</div>{new Date(r.date).toLocaleDateString('de-DE', { month: 'short' }).replace('.', '')}</> : <Icon name="calendar" className="mx-auto text-rose-300" />}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="break-words font-medium">{r.store?.name ?? 'Unbekannter Markt'}</div>
+                  <div className="break-words font-medium">{storeName(r.store)}</div>
                   <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
                     <span>{r.items} Pos.</span>
                     {r.items_to_review > 0 && <span className="flex items-center gap-1 text-amber-300"><Icon name="tag" className="size-3" />{r.items_to_review}</span>}

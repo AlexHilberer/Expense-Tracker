@@ -47,11 +47,16 @@ function Result({ r, onRows, compare }: { r: ReceiptJson; onRows: (ids: string[]
   )
 }
 
+const MARKET_HOW: Record<string, string> = {
+  known: 'Filiale schon bekannt', sibling: 'wie gleiche Kette/Name', profile: 'Store-Profil', llm: 'LLM: bekannter Markt', llm_new: 'LLM: neuer Markt', name: 'nach gedrucktem Namen',
+}
+
 function Trace({ run }: { run: Run }) {
   const t = run.trace, u = run.usage
   return (
     <div className="text-xs space-y-1">
       <p>Weg <b>{run.method}</b> · Markt <b>{t.chain ?? 'unbekannt'}</b> (erkannt über {t.detected_by ?? '–'}) · Profil v{t.profile_version ?? '–'}</p>
+      {t.market && <p>Markt-Tabelle: <b>{t.market.market}</b> ({MARKET_HOW[t.market.how] ?? t.market.how})</p>}
       <p>Genutzte Lernbeispiele: {t.examples.length ? t.examples.map(e => <Link key={e} to="/receipts/$id/debug" params={{ id: String(e) }} className="link mr-1">#{e}</Link>) : 'keine'}</p>
       <p>Modell {u.model} · Tokens rein {u.input_tokens} (cached {u.cached_input_tokens}) / raus {u.output_tokens} (reasoning {u.reasoning_tokens}) · {run.seconds}s · {new Date(run.created_at).toLocaleString('de-DE')}</p>
       {t.matching && <p>Produktzuordnung: {t.matching.alias} per Alias, {t.matching.llm} per LLM, {t.matching.review} unsicher{t.matching.usage && ` · tokens ${t.matching.usage.input_tokens}/${t.matching.usage.output_tokens}`}</p>}

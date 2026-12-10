@@ -16,7 +16,8 @@ from .config import get_settings
 from .db import get_db
 from .extraction import llm
 from .matching import big_change, normalize
-from .models import Category, Product, ProductAlias, Receipt, ReceiptItem, Store
+from .models import Category, Market, Product, ProductAlias, Receipt, ReceiptItem, Store
+from .stats import store_label
 
 router = APIRouter(prefix='/api/assistant', dependencies=[Depends(require_user)])
 
@@ -107,7 +108,7 @@ def context_text(db: Session, context: dict) -> str:
     if (iid := context.get('item_id')) and (item := _item(db, iid)):
         r = item.receipt
         p = item.product
-        line = (f'Kontext: Bon-Zeile item_id={item.id} "{item.raw_text}" · {r.store.name if r.store else "Markt unbekannt"}'
+        line = (f'Kontext: Bon-Zeile item_id={item.id} "{item.raw_text}" · {store_label(r.store)}'
                 f' · {r.purchase_date or "ohne Datum"} · {item.paid_total} €')
         return line + (f'\nAktuelles Produkt der Zeile: {_product_text(db, p, paths)}' if p else ' · noch kein Produkt')
     if (pid := context.get('product_id')) and (p := db.get(Product, pid)):
@@ -189,7 +190,8 @@ class Turn:
         aliases = self.db.scalars(select(ProductAlias.raw_norm).where(ProductAlias.product_id == p.id).limit(10)).all()
         stats = self.db.execute(select(func.count(ReceiptItem.id), func.min(ReceiptItem.paid_total), func.max(ReceiptItem.paid_total))
                                 .where(ReceiptItem.product_id == p.id)).one()
-        stores = self.db.scalars(select(Store.name).join(Receipt, Receipt.store_id == Store.id).join(ReceiptItem)
+        stores = self.db.scalars(select(func.coalesce(Market.name, Store.name)).select_from(Store).outerjoin(Market)
+                                 .join(Receipt, Receipt.store_id == Store.id).join(ReceiptItem)
                                  .where(ReceiptItem.product_id == p.id).distinct().limit(5)).all()
         return {'id': p.id, 'name': p.name, 'category': taxonomy.paths(self.db).get(p.category_id), 'purchases': stats[0],
                 'price_range': [str(stats[1]), str(stats[2])] if stats[0] else None, 'bon_texts': aliases, 'stores': stores}

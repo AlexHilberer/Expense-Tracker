@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from .auth import require_user
 from .db import get_db
-from .models import Category, ItemDiscount, Product, Receipt, ReceiptItem, Store
+from .models import Category, ItemDiscount, Market, Product, Receipt, ReceiptItem, Store
 
 router = APIRouter(prefix='/api/stats', dependencies=[Depends(require_user)])
 SPECIAL = {'_deposit': 'Pfand (Saldo)', '_unmatched': 'Noch nicht zugeordnet'}
@@ -52,26 +52,23 @@ def _selected_key(cats: dict, selected: set[str], cid: str | None, item_type: st
     return cid
 
 
-def _store_name(s: Store | None) -> str:
-    return (s.chain or s.name) if s else 'unbekannt'
+UNKNOWN_STORE = 'Unbekannter Markt'
 
 
-def _store_labels(db: Session) -> dict[str, str]:
-    """Display name per chain key: the shortest printed name ('LIDL', not 'lidl')."""
-    rows = db.execute(select(func.coalesce(Store.chain, Store.name), func.min(Store.name))
-                      .group_by(func.coalesce(Store.chain, Store.name))).all()
-    return {k: n for k, n in rows} | {'unbekannt': 'Unbekannter Markt'}
+def store_label(s: Store | None) -> str:
+    """What stats group by: the store's market (chain), else its printed name."""
+    return (s.market.name if s.market else s.name) if s else UNKNOWN_STORE
 
 
 @router.get('/overview')
 def overview(date_from: date | None = None, date_to: date | None = None, db: Session = Depends(get_db)):
-    rs = db.scalars(_counted(select(Receipt).options(selectinload(Receipt.store)), date_from, date_to)).all()
+    rs = db.scalars(_counted(select(Receipt).options(selectinload(Receipt.store).selectinload(Store.market)), date_from, date_to)).all()
     by_month, by_store = defaultdict(float), defaultdict(float)
     for r in rs:
         if r.total is None:
             continue
         by_month[r.purchase_date.strftime('%Y-%m') if r.purchase_date else 'unknown'] += float(r.total)
-        by_store[_store_name(r.store)] += float(r.total)
+        by_store[store_label(r.store)] += float(r.total)
     disc = db.execute(_counted(
         select(func.count(), func.coalesce(func.sum(ReceiptItem.line_total - ReceiptItem.paid_total), 0))
         .select_from(ReceiptItem).join(Receipt).where(ReceiptItem.paid_total < ReceiptItem.line_total),
@@ -79,11 +76,10 @@ def overview(date_from: date | None = None, date_to: date | None = None, db: Ses
     by_kind = db.execute(_counted(
         select(ItemDiscount.kind, func.count(), func.sum(ItemDiscount.amount)).join(ReceiptItem).join(Receipt)
         .where(ItemDiscount.already_included.is_(False)).group_by(ItemDiscount.kind), date_from, date_to)).all()
-    labels = _store_labels(db)
     return {'receipts': len(rs), 'total': round(sum(float(r.total or 0) for r in rs), 2),
             'to_review': db.scalar(select(func.count()).select_from(Receipt).where(Receipt.status == 'needs_review')),
             'by_month': [{'month': k, 'total': round(v, 2)} for k, v in sorted(by_month.items())],
-            'by_store': [{'store': labels.get(k, k), 'key': k, 'total': round(v, 2)}
+            'by_store': [{'store': k, 'key': k, 'total': round(v, 2)}
                          for k, v in sorted(by_store.items(), key=lambda x: -x[1])],
             'discounts': {'items': disc[0], 'saved': round(float(disc[1]), 2),
                           'by_kind': [{'kind': k, 'count': n, 'amount': round(-float(a or 0), 2)}
@@ -146,12 +142,11 @@ def timeseries(date_from: date | None = None, date_to: date | None = None,
                 sums[(b, key)] += float(total or 0)
         names = {k: SPECIAL.get(k) or cats[k].name for _, k in sums}
     else:
-        key_col = func.coalesce(Store.chain, Store.name, 'unbekannt') if by == 'store' else literal('total')
+        key_col = func.coalesce(Market.name, Store.name, UNKNOWN_STORE) if by == 'store' else literal('total')
         rows = db.execute(_counted(
-            select(bucket, key_col, func.sum(Receipt.total)).select_from(Receipt).outerjoin(Store)
+            select(bucket, key_col, func.sum(Receipt.total)).select_from(Receipt).outerjoin(Store).outerjoin(Market)
             .where(Receipt.purchase_date.is_not(None)).group_by(bucket, key_col), date_from, date_to)).all()
         sums = {(b, k): float(t or 0) for b, k, t in rows}
-        labels = _store_labels(db)
-        names = {k: 'Ausgaben' if by == 'none' else labels.get(k, k) for _, k in sums}
+        names = {k: 'Ausgaben' if by == 'none' else k for _, k in sums}
     return [{'bucket': b.date().isoformat(), 'key': k, 'name': names[k], 'total': round(t, 2)}
             for (b, k), t in sorted(sums.items(), key=lambda x: (x[0][0], -x[1]))]

@@ -17,7 +17,7 @@ from .auth import require_user
 from . import taxonomy
 from .db import get_db
 from .models import Receipt, ReceiptItem
-from .stats import SPECIAL, _counted, _store_labels, _store_name
+from .stats import SPECIAL, _counted, store_label
 
 router = APIRouter(prefix='/api/export', dependencies=[Depends(require_user)])
 Level = Literal['items', 'receipts', 'products', 'categories']
@@ -52,15 +52,15 @@ def _category_of(item: ReceiptItem, paths: dict[str, str]) -> str:
 
 
 def build(db: Session, level: str, date_from: date | None, date_to: date | None) -> bytes:
-    paths, labels = taxonomy.paths(db), _store_labels(db)
+    paths = taxonomy.paths(db)
     if level == 'receipts':
         rs = db.scalars(_counted(select(Receipt).options(selectinload(Receipt.store), selectinload(Receipt.items))
                                  .order_by(Receipt.purchase_date, Receipt.id), date_from, date_to)).all()
         return _csv(['Datum', 'Markt', 'Summe in EUR', 'Positionen', 'Status', 'Beleg-ID'],
-                    [[r.purchase_date, labels.get(_store_name(r.store), _store_name(r.store)), _num(r.total), len(r.items), STATUS.get(r.status, r.status), r.id] for r in rs])
+                    [[r.purchase_date, store_label(r.store), _num(r.total), len(r.items), STATUS.get(r.status, r.status), r.id] for r in rs])
     items = _items(db, date_from, date_to)
     if level == 'items':
-        rows = [[i.receipt.purchase_date, labels.get(_store_name(i.receipt.store), _store_name(i.receipt.store)), i.raw_text,
+        rows = [[i.receipt.purchase_date, store_label(i.receipt.store), i.raw_text,
                  i.product.name if i.product else '', _category_of(i, paths), i.type, _num(i.count, 3), _num(i.amount, 3), i.amount_unit or '',
                  _num(i.line_total), _num(i.paid_total), _num(i.unit_price_normalized), i.receipt_id] for i in items]
         return _csv(['Datum', 'Markt', 'Artikel (wie gedruckt)', 'Produkt', 'Kategorie', 'Typ', 'Anzahl', 'Menge', 'Einheit',

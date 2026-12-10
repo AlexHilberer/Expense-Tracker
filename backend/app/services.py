@@ -7,7 +7,7 @@ from pathlib import Path
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
-from . import dedup, matching, quantities
+from . import dedup, markets, matching, quantities
 from .config import Settings
 from .extraction import knowledge, pipeline, validate
 from .models import (Category, Document, ExtractionRun, ItemDiscount, Job, OcrCache, Product, ProductAlias, Receipt, ReceiptAdjustment,
@@ -149,12 +149,14 @@ def _store(db: Session, name: str | None, address: str | None, chain: str | None
 
 
 def apply_json(db: Session, r: Receipt, data: dict, chain: str | None, keep_matches: bool = True,
-               date_source: str = 'user'):
-    """Write receipt JSON into the relational model (replaces items and adjustments)."""
+               date_source: str = 'user', settings: Settings | None = None) -> dict | None:
+    """Write receipt JSON into the relational model (replaces items and adjustments).
+    Returns how a new store was filed under a market (the LLM is only asked with `settings`)."""
     old_matches = {(i.raw_text, i.position): i for i in r.items} if keep_matches else {}
     old_date = r.purchase_date
     r.store = _store(db, data.get('store_chain'), data.get('store_address'),
                      chain or (r.store.chain if r.store else None))
+    market = markets.assign(db, r.store, settings)
     r.purchase_date, r.purchase_time = _date(data.get('date')), _time(data.get('time'))
     if r.purchase_date is None:
         r.date_source = None
@@ -197,11 +199,16 @@ def apply_json(db: Session, r: Receipt, data: dict, chain: str | None, keep_matc
             reduces_vat_base=a.get('reduces_vat_base'), vat_code=a.get('vat_code'),
             candidate_article=a.get('candidate_article'), source_rows=a.get('source_rows') or []))
     db.flush()
+    return market
 
 
 def latest_run(db: Session, receipt_id: int) -> ExtractionRun | None:
     return db.scalar(select(ExtractionRun).where(ExtractionRun.receipt_id == receipt_id)
                      .order_by(ExtractionRun.id.desc()))
+
+
+def _market_name(r: Receipt) -> str | None:
+    return r.store.market.name if r.store and r.store.market else None
 
 
 def refresh_review(db: Session, r: Receipt, rows: list | None):
@@ -287,9 +294,11 @@ def process_upload(db: Session, settings: Settings, storage: LocalStorage, uploa
                     added_by_name=upload.added_by_name)
         db.add(r)
         db.flush()
-        apply_json(db, r, res.receipt, res.trace.get('chain'), keep_matches=False, date_source='printed')
+        market = apply_json(db, r, res.receipt, res.trace.get('chain'), keep_matches=False, date_source='printed',
+                            settings=settings)
         db.add(ExtractionRun(upload_id=upload.id, receipt_id=r.id, segment=res.segment, method=res.method,
-                             rows=res.rows, pages=res.pages, instructions=res.instructions, trace=res.trace,
+                             rows=res.rows, pages=res.pages, instructions=res.instructions,
+                             trace={**res.trace, 'market': market or {'how': 'known', 'market': _market_name(r)}},
                              usage=res.usage, result=res.receipt, validation=res.validation,
                              second_opinion=res.second_opinion, seconds=res.seconds))
         refresh_review(db, r, res.rows)

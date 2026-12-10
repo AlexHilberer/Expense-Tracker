@@ -12,13 +12,24 @@ from .db import Base
 Money = Numeric(12, 2)
 
 
+class Market(Base):
+    """One per chain (Netto, Lidl): what stats group by and the UI shows; app/markets.py."""
+    __tablename__ = 'markets'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class Store(Base):
+    """One branch as printed (name + address)."""
     __tablename__ = 'stores'
     id: Mapped[int] = mapped_column(primary_key=True)
     chain: Mapped[str | None] = mapped_column(String(80), index=True)   # profile key, e.g. 'netto'; None = unknown
     name: Mapped[str] = mapped_column(String(200))                       # as printed
     address: Mapped[str | None] = mapped_column(Text)
+    market_id: Mapped[int | None] = mapped_column(ForeignKey('markets.id', ondelete='SET NULL'), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    market: Mapped[Market | None] = relationship()
     __table_args__ = (UniqueConstraint('name', 'address', name='uq_store_name_address'),)
 
 

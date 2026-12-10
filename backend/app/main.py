@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import assistant, auth, exports, insights, stats, taxonomy, worker
+from . import assistant, auth, exports, insights, markets, stats, taxonomy, worker
 from .api import public, router
 from .config import get_settings
 from .db import SessionLocal
@@ -24,6 +24,7 @@ async def lifespan(app: FastAPI):
     settings.resolved_storage().mkdir(parents=True, exist_ok=True)
     with SessionLocal() as db:
         log.info('taxonomy sync: %s', taxonomy.sync(db, settings.taxonomy_file))
+        log.info('stores filed under markets: %s', markets.backfill(db))
     stop = threading.Event()
     thread = None
     if settings.worker_enabled:
@@ -48,6 +49,7 @@ app.include_router(stats.router)
 app.include_router(exports.router)
 app.include_router(insights.router)
 app.include_router(assistant.router)
+app.include_router(markets.router)
 
 dist = get_settings().frontend_dist
 if (dist / 'index.html').exists():
