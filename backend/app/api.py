@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Body, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from .auth import require_user
@@ -15,6 +15,7 @@ from .extraction import images, pdf, validate
 from .config import get_settings
 from .db import get_db
 from .models import Category, Document, ExtractionRun, Job, Product, Receipt, ReceiptItem, Store, Upload
+from .services import num
 from .storage import LocalStorage
 
 THUMB_WIDTH = 240
@@ -25,10 +26,6 @@ public = APIRouter(prefix='/api')
 
 def storage() -> LocalStorage:
     return LocalStorage(get_settings().resolved_storage())
-
-
-def _f(v):
-    return float(v) if isinstance(v, Decimal) else v
 
 
 def _get(db: Session, model, id_):
@@ -54,7 +51,7 @@ def receipt_summary(r: Receipt):
             'source': r.source, 'store': store_json(r.store),
             'date': r.purchase_date and r.purchase_date.isoformat(),
             'time': r.purchase_time and r.purchase_time.strftime('%H:%M'), 'date_source': r.date_source,
-            'upload_date': r.upload.created_at.date().isoformat() if r.upload else None, 'total': _f(r.total),
+            'upload_date': r.upload.created_at.date().isoformat() if r.upload else None, 'total': num(r.total),
             'currency': r.currency, 'items': len(r.items), 'review_reasons': r.review_reasons or [],
             'items_to_review': sum(1 for i in r.items if i.needs_review), 'created_at': r.created_at.isoformat(),
             'added_by': added_by_json(r), 'matching': bool(r.upload and r.upload.stage == 'matching'),
@@ -63,17 +60,17 @@ def receipt_summary(r: Receipt):
 
 def item_json(i: ReceiptItem, cat_paths: dict):
     p = i.product
-    return {'id': i.id, 'position': i.position, 'type': i.type, 'raw_text': i.raw_text, 'quantity': _f(i.quantity),
-            'unit': i.unit, 'unit_price': _f(i.unit_price), 'line_total': _f(i.line_total),
-            'paid_total': _f(i.paid_total), 'vat_code': i.vat_code, 'store_section': i.store_section,
+    return {'id': i.id, 'position': i.position, 'type': i.type, 'raw_text': i.raw_text, 'quantity': num(i.quantity),
+            'unit': i.unit, 'unit_price': num(i.unit_price), 'line_total': num(i.line_total),
+            'paid_total': num(i.paid_total), 'vat_code': i.vat_code, 'store_section': i.store_section,
             'source_rows': i.source_rows or [], 'needs_review': i.needs_review,
-            'count': _f(i.count), 'pack_size': _f(i.pack_size), 'pack_unit': i.pack_unit, 'pack_source': i.pack_source,
-            'amount': _f(i.amount), 'amount_unit': i.amount_unit, 'unit_price_normalized': _f(i.unit_price_normalized),
+            'count': num(i.count), 'pack_size': num(i.pack_size), 'pack_unit': i.pack_unit, 'pack_source': i.pack_source,
+            'amount': num(i.amount), 'amount_unit': i.amount_unit, 'unit_price_normalized': num(i.unit_price_normalized),
             'match_source': i.match_source, 'match_confidence': i.match_confidence,
             'remember_store': stats.store_label(i.receipt.store) if i.receipt.store and i.receipt.store.chain else None,
             'product': p and {'id': p.id, 'name': p.name, 'category_id': p.category_id,
                               'category_path': cat_paths.get(p.category_id)},
-            'discounts': [{'id': d.id, 'raw_text': d.raw_text, 'amount': _f(d.amount), 'percent': d.percent,
+            'discounts': [{'id': d.id, 'raw_text': d.raw_text, 'amount': num(d.amount), 'percent': d.percent,
                            'kind': d.kind, 'already_included': d.already_included, 'source_rows': d.source_rows or []}
                           for d in i.discounts]}
 
@@ -228,13 +225,13 @@ def get_receipt(receipt_id: int, db: Session = Depends(get_db)):
     return {**receipt_summary(r), 'payment_methods': r.payment_methods, 'card_last4': r.card_last4, 'vat': r.vat,
             'tse': {'till_serial': r.tse_till_serial, 'transaction_number': r.tse_transaction,
                     'signature_counter': r.tse_signature_counter},
-            'printed_savings': _f(r.printed_savings), 'notes': r.notes, 'validation': r.validation,
+            'printed_savings': num(r.printed_savings), 'notes': r.notes, 'validation': r.validation,
             'duplicate_of': dup and receipt_summary(dup), 'duplicate_level': r.duplicate_level,
             'duplicate_candidates': [receipt_summary(c) for c in db.scalars(select(Receipt).where(Receipt.id.in_(
                 [c for x in r.review_reasons if x['kind'] == 'duplicate' for c in x.get('candidates') or [x['receipt_id']]])))],
             'duplicate_resolution': r.duplicate_resolution,
             'items': [item_json(i, cat_paths) for i in r.items],
-            'adjustments': [{'id': a.id, 'raw_text': a.raw_text, 'amount': _f(a.amount), 'kind': a.kind,
+            'adjustments': [{'id': a.id, 'raw_text': a.raw_text, 'amount': num(a.amount), 'kind': a.kind,
                              'reduces_vat_base': a.reduces_vat_base, 'vat_code': a.vat_code,
                              'candidate_article': a.candidate_article, 'source_rows': a.source_rows or []}
                             for a in r.adjustments],
@@ -465,7 +462,7 @@ def products(q: str | None = None, category_id: str | None = None, limit: int = 
     if q:
         stmt = stmt.where(Product.name.ilike(f'%{q}%'))
     if category_id:
-        stmt = stmt.where(or_(Product.category_id == category_id, Product.category_id.like(category_id + '.%')))
+        stmt = stmt.where(taxonomy.in_subtree(Product.category_id, category_id))
     paths = taxonomy.paths(db)
     return [{'id': p.id, 'name': p.name, 'category_id': p.category_id, 'category_path': paths.get(p.category_id),
              'base_unit': p.base_unit, 'confirmed': p.confirmed, 'purchases': n,
@@ -484,11 +481,11 @@ def product_detail(product_id: int, db: Session = Depends(get_db)):
     for i in items:
         history.append({'item_id': i.id, 'receipt_id': i.receipt_id, 'raw_text': i.raw_text,
                         'date': i.receipt.purchase_date and i.receipt.purchase_date.isoformat(),
-                        'store': store_json(i.receipt.store), 'count': _f(i.count), 'pack_size': _f(i.pack_size),
-                        'amount': _f(i.amount), 'amount_unit': i.amount_unit,
-                        'list_price': _f(i.line_total), 'paid_price': _f(i.paid_total),
-                        'unit_price_normalized': _f(i.unit_price_normalized),
-                        'discounts': [{'kind': d.kind, 'amount': _f(d.amount), 'raw_text': d.raw_text}
+                        'store': store_json(i.receipt.store), 'count': num(i.count), 'pack_size': num(i.pack_size),
+                        'amount': num(i.amount), 'amount_unit': i.amount_unit,
+                        'list_price': num(i.line_total), 'paid_price': num(i.paid_total),
+                        'unit_price_normalized': num(i.unit_price_normalized),
+                        'discounts': [{'kind': d.kind, 'amount': num(d.amount), 'raw_text': d.raw_text}
                                       for d in i.discounts]})
     totals = defaultdict(lambda: {'amount': 0.0, 'spent': 0.0, 'purchases': 0})
     for h in history:

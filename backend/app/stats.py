@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, literal, or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from . import taxonomy
 from .auth import require_user
 from .db import get_db
 from .models import Category, ItemDiscount, Market, Product, Receipt, ReceiptItem, Store
@@ -15,7 +16,7 @@ router = APIRouter(prefix='/api/stats', dependencies=[Depends(require_user)])
 SPECIAL = {'_deposit': 'Pfand (Saldo)', '_unmatched': 'Noch nicht zugeordnet'}
 
 
-def _counted(stmt, date_from, date_to):
+def counted(stmt, date_from, date_to):
     # confirmed duplicates never count; suspected ones only once resolved as "bought twice"
     stmt = stmt.where(Receipt.status != 'duplicate',
                       or_(Receipt.duplicate_of_id.is_(None), Receipt.duplicate_resolution == 'bought_twice'))
@@ -62,18 +63,18 @@ def store_label(s: Store | None) -> str:
 
 @router.get('/overview')
 def overview(date_from: date | None = None, date_to: date | None = None, db: Session = Depends(get_db)):
-    rs = db.scalars(_counted(select(Receipt).options(selectinload(Receipt.store).selectinload(Store.market)), date_from, date_to)).all()
+    rs = db.scalars(counted(select(Receipt).options(selectinload(Receipt.store).selectinload(Store.market)), date_from, date_to)).all()
     by_month, by_store = defaultdict(float), defaultdict(float)
     for r in rs:
         if r.total is None:
             continue
         by_month[r.purchase_date.strftime('%Y-%m') if r.purchase_date else 'unknown'] += float(r.total)
         by_store[store_label(r.store)] += float(r.total)
-    disc = db.execute(_counted(
+    disc = db.execute(counted(
         select(func.count(), func.coalesce(func.sum(ReceiptItem.line_total - ReceiptItem.paid_total), 0))
         .select_from(ReceiptItem).join(Receipt).where(ReceiptItem.paid_total < ReceiptItem.line_total),
         date_from, date_to)).one()
-    by_kind = db.execute(_counted(
+    by_kind = db.execute(counted(
         select(ItemDiscount.kind, func.count(), func.sum(ItemDiscount.amount)).join(ReceiptItem).join(Receipt)
         .where(ItemDiscount.already_included.is_(False)).group_by(ItemDiscount.kind), date_from, date_to)).all()
     return {'receipts': len(rs), 'total': round(sum(float(r.total or 0) for r in rs), 2),
@@ -91,7 +92,7 @@ def spending_by_category(parent: str | None = None, date_from: date | None = Non
                          db: Session = Depends(get_db)):
     """Drill-down: sums of paid prices grouped by the children of `parent` (top level if None)."""
     cats = {c.id: c for c in db.scalars(select(Category))}
-    rows = db.execute(_counted(
+    rows = db.execute(counted(
         select(Product.category_id, ReceiptItem.type, func.sum(ReceiptItem.paid_total), func.count())
         .select_from(ReceiptItem).join(Receipt).outerjoin(Product, Product.id == ReceiptItem.product_id)
         .group_by(Product.category_id, ReceiptItem.type), date_from, date_to)).all()
@@ -114,8 +115,8 @@ def category_items(category_id: str | None = None, date_from: date | None = None
             .select_from(ReceiptItem).join(Receipt).join(Product, Product.id == ReceiptItem.product_id)
             .group_by(Product.id, Product.name).order_by(func.sum(ReceiptItem.paid_total).desc()).limit(limit))
     if category_id:
-        stmt = stmt.where(or_(Product.category_id == category_id, Product.category_id.like(category_id + '.%')))
-    rows = db.execute(_counted(stmt, date_from, date_to)).all()
+        stmt = stmt.where(taxonomy.in_subtree(Product.category_id, category_id))
+    rows = db.execute(counted(stmt, date_from, date_to)).all()
     return [{'product_id': i, 'name': n, 'total': round(float(t or 0), 2), 'items': c,
              'amount': round(float(a or 0), 3) if u1 == u2 else None, 'amount_unit': u1 if u1 == u2 else None}
             for i, n, t, c, a, u1, u2 in rows]
@@ -130,7 +131,7 @@ def timeseries(date_from: date | None = None, date_to: date | None = None,
     bucket = func.date_trunc(granularity, Receipt.purchase_date).label('bucket')
     if by == 'category':
         cats = {c.id: c for c in db.scalars(select(Category))}
-        rows = db.execute(_counted(
+        rows = db.execute(counted(
             select(bucket, Product.category_id, ReceiptItem.type, func.sum(ReceiptItem.paid_total))
             .select_from(ReceiptItem).join(Receipt).outerjoin(Product, Product.id == ReceiptItem.product_id)
             .where(Receipt.purchase_date.is_not(None))
@@ -143,7 +144,7 @@ def timeseries(date_from: date | None = None, date_to: date | None = None,
         names = {k: SPECIAL.get(k) or cats[k].name for _, k in sums}
     else:
         key_col = func.coalesce(Market.name, Store.name, UNKNOWN_STORE) if by == 'store' else literal('total')
-        rows = db.execute(_counted(
+        rows = db.execute(counted(
             select(bucket, key_col, func.sum(Receipt.total)).select_from(Receipt).outerjoin(Store).outerjoin(Market)
             .where(Receipt.purchase_date.is_not(None)).group_by(bucket, key_col), date_from, date_to)).all()
         sums = {(b, k): float(t or 0) for b, k, t in rows}

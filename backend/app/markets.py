@@ -5,15 +5,15 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from . import taxonomy
 from .auth import require_user
 from .config import Settings, get_settings
 from .db import get_db
 from .extraction import knowledge, llm
 from .models import Market, Receipt, Store
-from .stats import _counted
+from .stats import counted
 
 router = APIRouter(prefix='/api', dependencies=[Depends(require_user)])
-MAX_NAME = 80
 
 INSTRUCTIONS = """You file a shop from a receipt under a market = the retail chain or brand (Netto, Lidl, REWE, dm).
 Pick the known market it belongs to: printed variants, OCR errors, branch names, suffixes like 'Marken-Discount',
@@ -26,7 +26,7 @@ SCHEMA = {'type': 'object', 'additionalProperties': False, 'required': ['market_
 
 
 def _clean(name: str) -> str:
-    return ' '.join(name.split())[:MAX_NAME]
+    return taxonomy.squash(name)[:taxonomy.MAX_NAME]
 
 
 def by_name(db: Session, name: str) -> Market:
@@ -97,7 +97,7 @@ def market_json(m: Market) -> dict:
 @router.get('/markets')
 def list_markets(db: Session = Depends(get_db)):
     """Every market with its printed store variants, receipts and spend (duplicates left out)."""
-    spend = dict((mid, (n, t)) for mid, n, t in db.execute(_counted(
+    spend = dict((mid, (n, t)) for mid, n, t in db.execute(counted(
         select(Store.market_id, func.count(Receipt.id), func.sum(Receipt.total)).select_from(Receipt).join(Store)
         .group_by(Store.market_id), None, None)))
     stores: dict[int, list] = {}

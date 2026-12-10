@@ -35,7 +35,7 @@ class SegmentResult:
 
 def is_pdf(path: Path) -> bool:
     with open(path, 'rb') as f:
-        return f.read(5) == b'%PDF-'
+        return pdf.is_pdf(f.read(5))
 
 
 def _image_parts(path):
@@ -102,7 +102,7 @@ def run(settings, paths: list[Path], *, profiles: list[dict], ocr_cache=None,
         res = SegmentResult(segment=idx, method=method, rows=seg_rows, pages=pages, receipt=receipt, usage=usage,
                             trace=trace, instructions=instructions, validation=validate.run(receipt, seg_rows),
                             seconds=round(time.monotonic() - t0, 1))
-        # The vision re-read cannot address one receipt of several in a photo -> only for single receipts.
+        # The vision re-read cannot target one of several receipts in a photo.
         if (not res.validation['ok'] and second_opinion and len(segments) == 1 and method == 'hybrid'):
             on_stage('checking')
             try:

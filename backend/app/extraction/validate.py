@@ -88,8 +88,7 @@ def run(receipt: dict, rows: list[dict] | None) -> dict:
         results.append(_check('sum', 'pass' if ok else 'fail', f'Σ={s:.2f} total={total:.2f}',
                               rows=() if ok else total_rows))
 
-    # 3. per VAT rate: Σ(line + its discounts) + VAT-reducing adjustments == gross in the VAT block
-    # rows without a rate are the block's total line ('Summe'), not a VAT code
+    # 3. per VAT rate; rows without a rate are the block's total line ('Summe'), not a VAT code
     vat = {_code(v.get('code')): v.get('gross') for v in receipt.get('vat') or []
            if v.get('gross') is not None and v.get('rate') is not None}
     vat.pop(None, None)
@@ -142,7 +141,7 @@ def run(receipt: dict, rows: list[dict] | None) -> dict:
                                     f"≠{lines[i]['line_total']}" for i in bad),
                           lines=bad, rows=[r for i in bad for r in lines[i].get('source_rows') or []]))
 
-    # 5./6. OCR cross-check: every amount must literally appear in its source rows (prevents invented numbers)
+    # 5./6. OCR cross-check: amounts must appear in their source rows, so no number is invented
     if rows is None:
         results.append(_check('source_rows', 'skip', 'no rows (direct image reading)'))
         results.append(_check('ocr_crosscheck', 'skip', 'no rows (direct image reading)'))

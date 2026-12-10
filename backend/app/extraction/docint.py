@@ -10,6 +10,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from . import pdf
 from .http import RateLimiter, request
 from .images import exif_rotated, open_image, upright
 
@@ -22,7 +23,7 @@ _limiter = RateLimiter(min_interval_s=3.2)
 
 def prepare_image(path: Path) -> tuple[bytes, str]:
     data = path.read_bytes()
-    if path.suffix.lower() == '.pdf' or data[:5] == b'%PDF-':
+    if path.suffix.lower() == '.pdf' or pdf.is_pdf(data):
         return data, 'application/pdf'
     im = open_image(path)
     too_big = max(im.size) > MAX_SIDE

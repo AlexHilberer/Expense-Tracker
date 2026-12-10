@@ -224,7 +224,7 @@ class Turn:
     def propose_assign_item(self, item_id: int, product_name: str, category_id: str):
         if item_id != self.context.get('item_id') or _item(self.db, item_id) is None:
             raise ToolError('nur die Bon-Zeile aus dem Kontext kann zugeordnet werden')
-        name = ' '.join(product_name.split())
+        name = taxonomy.squash(product_name)
         if not name or len(name) > 120:
             raise ToolError('Produktname leer oder zu lang')
         path = self.leaf(category_id)
@@ -239,7 +239,7 @@ class Turn:
         p = self.db.get(Product, product_id)
         if p is None:
             raise ToolError(f'Produkt {product_id} gibt es nicht')
-        name = ' '.join(name.split()) if name else None
+        name = taxonomy.squash(name) or None
         if not name and not category_id:
             raise ToolError('nichts zu ändern')
         parts = []
@@ -275,11 +275,6 @@ class Turn:
 
 
 # ---------------------------------------------------------------- loop
-def _text(output: list) -> str:
-    return '\n'.join(c['text'] for o in output if o.get('type') == 'message'
-                     for c in o.get('content', []) if c.get('type') == 'output_text').strip()
-
-
 def chat(db: Session, settings, messages: list[dict], context: dict) -> dict:
     s = Turn(db, context)
     instructions = f'{INSTRUCTIONS}\n\nKategorienbaum (id: Pfad):\n{catalog_text(db)}\n\n{context_text(db, context)}'
@@ -293,7 +288,7 @@ def chat(db: Session, settings, messages: list[dict], context: dict) -> dict:
         output = res.get('output') or []
         calls = [o for o in output if o.get('type') == 'function_call']
         if not calls:
-            return {'reply': _text(output), 'proposals': s.proposals, 'usage': usage}
+            return {'reply': llm.output_text(output), 'proposals': s.proposals, 'usage': usage}
         items += output
         for c in calls:
             try:

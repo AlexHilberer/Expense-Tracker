@@ -17,7 +17,7 @@ from .auth import require_user
 from . import taxonomy
 from .db import get_db
 from .models import Receipt, ReceiptItem
-from .stats import SPECIAL, _counted, store_label
+from .stats import SPECIAL, counted, store_label
 
 router = APIRouter(prefix='/api/export', dependencies=[Depends(require_user)])
 Level = Literal['items', 'receipts', 'products', 'categories']
@@ -41,7 +41,7 @@ def _csv(header: list[str], rows: list[list]) -> bytes:
 def _items(db: Session, date_from, date_to):
     stmt = (select(ReceiptItem).join(Receipt).options(selectinload(ReceiptItem.product), selectinload(ReceiptItem.receipt).selectinload(Receipt.store))
             .order_by(Receipt.purchase_date, Receipt.id, ReceiptItem.position))
-    return db.scalars(_counted(stmt, date_from, date_to)).all()
+    return db.scalars(counted(stmt, date_from, date_to)).all()
 
 
 def _category_of(item: ReceiptItem, paths: dict[str, str]) -> str:
@@ -54,7 +54,7 @@ def _category_of(item: ReceiptItem, paths: dict[str, str]) -> str:
 def build(db: Session, level: str, date_from: date | None, date_to: date | None) -> bytes:
     paths = taxonomy.paths(db)
     if level == 'receipts':
-        rs = db.scalars(_counted(select(Receipt).options(selectinload(Receipt.store), selectinload(Receipt.items))
+        rs = db.scalars(counted(select(Receipt).options(selectinload(Receipt.store), selectinload(Receipt.items))
                                  .order_by(Receipt.purchase_date, Receipt.id), date_from, date_to)).all()
         return _csv(['Datum', 'Markt', 'Summe in EUR', 'Positionen', 'Status', 'Beleg-ID'],
                     [[r.purchase_date, store_label(r.store), _num(r.total), len(r.items), STATUS.get(r.status, r.status), r.id] for r in rs])

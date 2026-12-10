@@ -8,7 +8,7 @@ import unicodedata
 from pathlib import Path
 
 import yaml
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from .models import Category, Product
@@ -96,8 +96,18 @@ def slug(name: str) -> str:
     return re.sub(r'[^a-z0-9]+', '_', s).strip('_') or 'kategorie'
 
 
+def squash(text: str | None) -> str:
+    """Collapse runs of whitespace; names typed by users and models arrive with stray spaces."""
+    return ' '.join((text or '').split())
+
+
+def in_subtree(column, category_id: str):
+    """SQL filter: the category itself or anything below it (ids are dotted paths)."""
+    return or_(column == category_id, column.like(category_id + '.%'))
+
+
 def clean_name(name: str) -> str:
-    name = ' '.join((name or '').split())
+    name = squash(name)
     if not name:
         raise ValueError('category name must not be empty')
     if len(name) > MAX_NAME:

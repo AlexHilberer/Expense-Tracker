@@ -3,10 +3,10 @@ import random
 from datetime import date, time, timedelta
 from decimal import Decimal
 
-from sqlalchemy import delete, exists, select
+from sqlalchemy import delete, exists
 from sqlalchemy.orm import Session
 
-from . import matching
+from . import markets, matching, services
 from .models import ItemDiscount, Product, Receipt, ReceiptItem, Store
 
 DEMO_CITY = '12345 Demostadt'
@@ -106,16 +106,12 @@ def _trips(rng: random.Random, week_start: date) -> list[tuple[date, str]]:
 
 
 def _store(db: Session, chain: str) -> Store:
-    name = STORES[chain][0]
-    s = db.scalar(select(Store).where(Store.chain == chain, Store.address == f'Hauptstraße 1, {DEMO_CITY}'))
-    if s is None:
-        s = Store(chain=chain, name=name, address=f'Hauptstraße 1, {DEMO_CITY}')
-        db.add(s)
-        db.flush()
-    return s
+    store = services.store_for(db, STORES[chain][0], f'Hauptstraße 1, {DEMO_CITY}', chain)
+    markets.assign(db, store)
+    return store
 
 
-def _receipt(db: Session, rng: random.Random, day: date, chain: str, start: date) -> Receipt | None:
+def _receipt(db: Session, rng: random.Random, day: date, chain: str, start: date) -> Receipt:
     kind = STORES[chain][1]
     big = chain in ('rewe', 'kaufland') and day.weekday() == 5
     pool = [a for a in CATALOGUE if a[4] == kind]
@@ -157,7 +153,8 @@ def generate(db: Session, weeks: int = 26, today: date | None = None, seed: int 
     n = 0
     for w in range(weeks):
         for day, chain in _trips(rng, first_monday + timedelta(weeks=w)):
-            if day <= today and _receipt(db, rng, day, chain, first_monday):
+            if day <= today:
+                _receipt(db, rng, day, chain, first_monday)
                 n += 1
     db.commit()
     return n

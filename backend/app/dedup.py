@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .matching import normalize
 from .models import Receipt, Store
 
 NODATE_MIN_OVERLAP = 0.8
@@ -56,7 +57,7 @@ def find(db: Session, r: Receipt) -> tuple[Receipt | None, str | None]:
 
 
 def _lines(r: Receipt) -> set[str]:
-    return {' '.join(i.raw_text.lower().split()) for i in r.items if i.raw_text}
+    return {normalize(i.raw_text) for i in r.items if i.raw_text}
 
 
 def _overlap(a: set[str], b: set[str]) -> float:

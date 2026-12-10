@@ -1,22 +1,20 @@
 """Less obvious findings under /api/stats/insights (cheapest store, rhythm, new products) and price history of a selection."""
 from collections import Counter, defaultdict
+from statistics import mean
 from datetime import date, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from . import taxonomy
 from .auth import require_user
 from .db import get_db
 from .models import Product, Receipt, ReceiptItem
-from .stats import _counted, store_label
+from .stats import counted, store_label
 
 router = APIRouter(prefix='/api/stats', dependencies=[Depends(require_user)])
-
-
-def _mean(values: list[float]) -> float:
-    return sum(values) / len(values)
 
 
 def _by_product(items: list[ReceiptItem]) -> dict[int, list[ReceiptItem]]:
@@ -50,8 +48,8 @@ def basket(receipts: list[Receipt]) -> dict:
     dated = sorted(r.purchase_date for r in totals if r.purchase_date)
     weeks = max((dated[-1] - dated[0]).days + 1, 7) / 7 if dated else 1
     biggest = max(totals, key=lambda r: r.total, default=None)
-    return {'receipts': len(totals), 'avg_total': round(float(_mean([r.total for r in totals])), 2) if totals else None,
-            'avg_items': round(_mean([sum(1 for i in r.items if i.type == 'product') for r in totals]), 1) if totals else None,
+    return {'receipts': len(totals), 'avg_total': round(float(mean([r.total for r in totals])), 2) if totals else None,
+            'avg_items': round(mean([sum(1 for i in r.items if i.type == 'product') for r in totals]), 1) if totals else None,
             'per_week': round(len(totals) / weeks, 1),
             'biggest': biggest and {'id': biggest.id, 'date': biggest.purchase_date and biggest.purchase_date.isoformat(),
                                     'store': store_label(biggest.store), 'total': float(biggest.total)}}
@@ -75,7 +73,7 @@ def store_compare(groups: dict[int, list[ReceiptItem]]) -> list[dict]:
             per_store[store_label(i.receipt.store)].append(i)
         if len(per_store) < 2:
             continue
-        avg = {s: _mean([_normal_unit(i) for i in its]) for s, its in per_store.items()}
+        avg = {s: mean([_normal_unit(i) for i in its]) for s, its in per_store.items()}
         cheapest = min(avg, key=avg.get)
         saving = sum(max(_normal_unit(i) - avg[cheapest], 0) * float(i.amount)
                      for s, its in per_store.items() if s != cheapest for i in its)
@@ -89,7 +87,7 @@ def store_compare(groups: dict[int, list[ReceiptItem]]) -> list[dict]:
 def new_products(db: Session, items: list[ReceiptItem], date_from: date | None, date_to: date | None) -> dict:
     if date_from is None:
         return {'count': 0, 'top': []}
-    first = dict(db.execute(_counted(select(ReceiptItem.product_id, func.min(Receipt.purchase_date)).join(Receipt)
+    first = dict(db.execute(counted(select(ReceiptItem.product_id, func.min(Receipt.purchase_date)).join(Receipt)
                                      .where(ReceiptItem.product_id.is_not(None)).group_by(ReceiptItem.product_id), None, None)).all())
     spent = defaultdict(float)
     for item in items:
@@ -103,10 +101,10 @@ def new_products(db: Session, items: list[ReceiptItem], date_from: date | None, 
 
 @router.get('/insights')
 def insights(date_from: date | None = None, date_to: date | None = None, db: Session = Depends(get_db)):
-    items = db.scalars(_counted(select(ReceiptItem).join(Receipt).where(ReceiptItem.type == 'product').options(
+    items = db.scalars(counted(select(ReceiptItem).join(Receipt).where(ReceiptItem.type == 'product').options(
         selectinload(ReceiptItem.product), selectinload(ReceiptItem.discounts),
         selectinload(ReceiptItem.receipt).selectinload(Receipt.store)), date_from, date_to)).all()
-    receipts = db.scalars(_counted(select(Receipt).options(selectinload(Receipt.store), selectinload(Receipt.items)), date_from, date_to)).all()
+    receipts = db.scalars(counted(select(Receipt).options(selectinload(Receipt.store), selectinload(Receipt.items)), date_from, date_to)).all()
     groups = _by_product(items)
     return {'basket': basket(receipts), 'weekdays': weekdays(receipts), 'store_compare': store_compare(groups),
             'new_products': new_products(db, items, date_from, date_to)}
@@ -132,10 +130,10 @@ def prices(category_id: str | None = None, product_ids: list[int] = Query([]), d
     if product_ids:
         stmt = stmt.where(ReceiptItem.product_id.in_(product_ids))
     elif category_id:
-        stmt = stmt.where(or_(Product.category_id == category_id, Product.category_id.like(category_id + '.%')))
+        stmt = stmt.where(taxonomy.in_subtree(Product.category_id, category_id))
     else:
         return {'unit': None, 'series': [], 'stores': [], 'products': 0, 'skipped': 0}
-    items = db.scalars(_counted(stmt, date_from, date_to)).all()
+    items = db.scalars(counted(stmt, date_from, date_to)).all()
     used = _comparable(items)
     by_bucket, by_store = defaultdict(list), defaultdict(list)
     for i in used:

@@ -57,6 +57,11 @@ def big_change(old: str | None, new: str | None) -> bool:
     return SequenceMatcher(None, normalize(old), normalize(new)).ratio() < BIG_CHANGE_BELOW
 
 
+def chain_of(receipt: Receipt) -> str:
+    """The store chain aliases are keyed by ('' = not detected)."""
+    return (receipt.store.chain if receipt.store else None) or ''
+
+
 def normalize(raw: str) -> str:
     return re.sub(r'\s+', ' ', raw or '').strip().lower()
 
@@ -151,7 +156,7 @@ def product_tree(cat_paths: dict[str, str], products) -> str:
 
 
 def match_receipt(db: Session, settings: Settings, receipt: Receipt) -> dict:
-    chain = (receipt.store.chain if receipt.store else None) or ''
+    chain = chain_of(receipt)
     todo, stats = [], {'alias': 0, 'llm': 0, 'review': 0, 'usage': None, 'reused': [], 'new': [], 'new_categories': []}
     for item in receipt.items:
         if item.type != 'product':

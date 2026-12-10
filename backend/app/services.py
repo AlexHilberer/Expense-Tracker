@@ -7,9 +7,9 @@ from pathlib import Path
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
-from . import dedup, markets, matching, quantities
+from . import dedup, markets, matching, quantities, stats
 from .config import Settings
-from .extraction import knowledge, pipeline, validate
+from .extraction import knowledge, pdf, pipeline, validate
 from .models import (Category, Document, ExtractionRun, ItemDiscount, Job, OcrCache, Product, ProductAlias, Receipt, ReceiptAdjustment,
                      ReceiptItem, Store, Upload)
 from .storage import LocalStorage
@@ -56,7 +56,8 @@ def _time(v) -> time | None:
         return None
 
 
-def _f(v):
+def num(v) -> float | None:
+    """Decimal from the database as a JSON number."""
     return float(v) if v is not None else None
 
 
@@ -83,7 +84,7 @@ def create_upload(db: Session, storage: LocalStorage, files: list[tuple[str, byt
     shas = []
     for pos, (name, data, ctype) in enumerate(files):
         ctype = ctype or mimetypes.guess_type(name)[0] or 'application/octet-stream'
-        if data[:5] == b'%PDF-':
+        if pdf.is_pdf(data):
             ctype = 'application/pdf'
         if not ctype.startswith(ALLOWED):
             raise ValueError(f'{name}: unsupported type {ctype}')
@@ -113,25 +114,26 @@ def receipt_to_json(r: Receipt) -> dict:
         'store_chain': r.store.name if r.store else None, 'store_address': r.store.address if r.store else None,
         'date': r.purchase_date.isoformat() if r.purchase_date else None,
         'time': r.purchase_time.strftime('%H:%M') if r.purchase_time else None,
-        'currency': r.currency, 'total': _f(r.total), 'payment_methods': r.payment_methods or [],
+        'currency': r.currency, 'total': num(r.total), 'payment_methods': r.payment_methods or [],
         'card_last4': r.card_last4, 'vat': r.vat or [],
         'tse': {'till_serial': r.tse_till_serial, 'transaction_number': r.tse_transaction,
                 'signature_counter': r.tse_signature_counter, 'start': None},
-        'printed_savings_summary': _f(r.printed_savings), 'notes': r.notes or '',
-        'lines': [{'raw_text': i.raw_text, 'type': i.type, 'quantity': _f(i.quantity), 'unit': i.unit,
-                   'unit_price': _f(i.unit_price), 'line_total': _f(i.line_total), 'vat_code': i.vat_code,
+        'printed_savings_summary': num(r.printed_savings), 'notes': r.notes or '',
+        'lines': [{'raw_text': i.raw_text, 'type': i.type, 'quantity': num(i.quantity), 'unit': i.unit,
+                   'unit_price': num(i.unit_price), 'line_total': num(i.line_total), 'vat_code': i.vat_code,
                    'store_section': i.store_section, 'source_rows': i.source_rows or [],
-                   'discounts': [{'raw_text': d.raw_text, 'amount': _f(d.amount), 'percent': d.percent, 'kind': d.kind,
+                   'discounts': [{'raw_text': d.raw_text, 'amount': num(d.amount), 'percent': d.percent, 'kind': d.kind,
                                   'already_included': d.already_included, 'source_rows': d.source_rows or []}
                                  for d in i.discounts]} for i in r.items],
-        'receipt_adjustments': [{'raw_text': a.raw_text, 'amount': _f(a.amount), 'kind': a.kind,
+        'receipt_adjustments': [{'raw_text': a.raw_text, 'amount': num(a.amount), 'kind': a.kind,
                                  'reduces_vat_base': a.reduces_vat_base, 'vat_code': a.vat_code,
                                  'candidate_article': a.candidate_article, 'source_rows': a.source_rows or []}
                                 for a in r.adjustments],
     }
 
 
-def _store(db: Session, name: str | None, address: str | None, chain: str | None) -> Store | None:
+def store_for(db: Session, name: str | None, address: str | None, chain: str | None) -> Store | None:
+    """The printed store (branch) for a name and address, created on first sight."""
     if not name and not chain:
         return None
     name = (name or chain).strip()
@@ -154,7 +156,7 @@ def apply_json(db: Session, r: Receipt, data: dict, chain: str | None, keep_matc
     Returns how a new store was filed under a market (the LLM is only asked with `settings`)."""
     old_matches = {(i.raw_text, i.position): i for i in r.items} if keep_matches else {}
     old_date = r.purchase_date
-    r.store = _store(db, data.get('store_chain'), data.get('store_address'),
+    r.store = store_for(db, data.get('store_chain'), data.get('store_address'),
                      chain or (r.store.chain if r.store else None))
     market = markets.assign(db, r.store, settings)
     r.purchase_date, r.purchase_time = _date(data.get('date')), _time(data.get('time'))
@@ -205,10 +207,6 @@ def apply_json(db: Session, r: Receipt, data: dict, chain: str | None, keep_matc
 def latest_run(db: Session, receipt_id: int) -> ExtractionRun | None:
     return db.scalar(select(ExtractionRun).where(ExtractionRun.receipt_id == receipt_id)
                      .order_by(ExtractionRun.id.desc()))
-
-
-def _market_name(r: Receipt) -> str | None:
-    return r.store.market.name if r.store and r.store.market else None
 
 
 def refresh_review(db: Session, r: Receipt, rows: list | None):
@@ -298,7 +296,7 @@ def process_upload(db: Session, settings: Settings, storage: LocalStorage, uploa
                             settings=settings)
         db.add(ExtractionRun(upload_id=upload.id, receipt_id=r.id, segment=res.segment, method=res.method,
                              rows=res.rows, pages=res.pages, instructions=res.instructions,
-                             trace={**res.trace, 'market': market or {'how': 'known', 'market': _market_name(r)}},
+                             trace={**res.trace, 'market': market or {'how': 'known', 'market': stats.store_label(r.store)}},
                              usage=res.usage, result=res.receipt, validation=res.validation,
                              second_opinion=res.second_opinion, seconds=res.seconds))
         refresh_review(db, r, res.rows)
@@ -354,7 +352,7 @@ def confirm(db: Session, r: Receipt):
 
 def confirm_products(db: Session, r: Receipt):
     """Confirming a receipt confirms the products shown on it (remembered like a manual assignment)."""
-    chain = (r.store.chain if r.store else None) or ''
+    chain = matching.chain_of(r)
     for item in r.items:
         if item.needs_review and item.product is not None:
             matching.set_alias(db, item.raw_text, chain, item.product, 'user', 1.0)
@@ -387,7 +385,7 @@ def assign_product(db: Session, item: ReceiptItem, product_name: str, category_i
         product.category_id = category_id
         confirm_category(db, category_id)
     product.confirmed = True
-    chain = (item.receipt.store.chain if item.receipt.store else None) or ''
+    chain = matching.chain_of(item.receipt)
     alias = matching.set_alias(db, item.raw_text, chain, product, 'user', 1.0)
     if item.product is not None and matching.big_change(item.product.name, product.name):
         alias.always_review = True
@@ -473,8 +471,7 @@ def set_date(db: Session, r: Receipt, value: date | None):
         r.purchase_date, r.date_source = created.date(), 'fallback'
     else:
         r.purchase_date, r.date_source = value, 'user'
-    run = latest_run(db, r.id)
-    refresh_review(db, r, run.rows if run else None)
+    refresh_status(db, r)
     db.commit()
 
 
@@ -486,7 +483,7 @@ def set_pack(db: Session, item: ReceiptItem, size: Decimal | None, unit: str | N
     item.pack_size, item.pack_unit = pack if pack else (None, None)
     item.pack_source = 'user' if pack else None   # None: fall back to the size printed in the text
     matching.apply_quantities(item, None, None)
-    chain = (item.receipt.store.chain if item.receipt.store else None) or ''
+    chain = matching.chain_of(item.receipt)
     alias = db.scalar(select(ProductAlias).where(ProductAlias.raw_norm == matching.normalize(item.raw_text),
                                                  ProductAlias.chain == chain))
     if alias:
