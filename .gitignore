@@ -15,6 +15,7 @@ data/
 *.avif
 *.webp
 *.csv
+!docs/screenshots/*.png
 frontend/e2e/screenshots/
 
 # Extraction lab: API cache and results contain receipt data

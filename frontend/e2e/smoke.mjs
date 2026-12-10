@@ -2,23 +2,13 @@
 //   node e2e/smoke.mjs [baseUrl] [screenshotDir]
 // Uses any installed Chromium (PLAYWRIGHT_CHROMIUM or the Playwright cache).
 import { chromium } from 'playwright-core'
-import { existsSync, mkdirSync, readdirSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { findChromium } from './browser.mjs'
 
 const base = process.argv[2] ?? 'http://127.0.0.1:8000'
 const out = process.argv[3] ?? 'e2e/screenshots'
 mkdirSync(out, { recursive: true })
-
-function findChromium() {
-  if (process.env.PLAYWRIGHT_CHROMIUM) return process.env.PLAYWRIGHT_CHROMIUM
-  const cache = join(homedir(), '.cache', 'ms-playwright')
-  for (const d of existsSync(cache) ? readdirSync(cache) : []) {
-    for (const p of [join(cache, d, 'chrome-headless-shell-linux64', 'chrome-headless-shell'), join(cache, d, 'chrome-linux64', 'chrome')])
-      if (existsSync(p)) return p
-  }
-  throw new Error('no Chromium found; set PLAYWRIGHT_CHROMIUM')
-}
 
 const browser = await chromium.launch({ executablePath: findChromium() })
 const failures = []
