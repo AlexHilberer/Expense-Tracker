@@ -1,8 +1,8 @@
 """Big renames keep their learned receipt texts under review on every later match; typo fixes don't."""
 import pytest
 
-from app import matching, worker
-from tests.test_flow import _jpeg, _upload, fakes  # noqa: F401  (fixture reuse)
+from app import matching
+from tests.fakes import jpeg, upload_receipt
 
 
 @pytest.mark.parametrize('old,new,big', [('Kakoa', 'Kakao', False), ('Spagetti', 'Spaghetti', False),
@@ -15,10 +15,8 @@ def test_big_change(old, new, big):
 def _next_receipt(client, fakes, n):
     fakes.receipt['tse']['transaction_number'] = str(5000 + n)          # a new purchase, not a duplicate
     fakes.receipt['date'] = f'2026-11-{10 + n}'
-    up = _upload(client, _jpeg(60 + n))
-    worker.drain()
-    rid = client.get(f"/api/uploads/{up['id']}").json()['receipts'][0]['id']
-    return rid, next(i for i in client.get(f'/api/receipts/{rid}').json()['items'] if i['type'] == 'product')
+    r = upload_receipt(client, jpeg(60 + n))
+    return r['id'], next(i for i in r['items'] if i['type'] == 'product')
 
 
 def test_big_reassignment_is_reviewed_every_time(client, fakes):

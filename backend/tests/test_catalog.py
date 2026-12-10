@@ -4,7 +4,7 @@ import pytest
 from app import matching, taxonomy, worker
 from app.config import get_settings
 from app.models import Category
-from tests.test_flow import _jpeg, _upload, fakes  # noqa: F401  (fixture reuse)
+from tests.fakes import jpeg, upload_files
 
 
 def test_user_category_survives_sync_and_gets_a_readable_id(db, client):
@@ -97,7 +97,7 @@ def test_upload_llm_creates_an_unconfirmed_category_shared_by_its_lines(client, 
     _second_product_line(fakes)
     seen = []
     monkeypatch.setattr(matching.llm, 'structured', _llm_proposing({'parent_id': 'food.dairy', 'name': 'Pürees'}, seen))
-    up = _upload(client, _jpeg(31))
+    up = upload_files(client, jpeg(31))
     worker.drain()
     text, schema = seen[0]
     groups = text.split('Groups (parent_id for new_category only):\n')[1].split('\n\n')[0]
@@ -117,7 +117,7 @@ def test_upload_llm_creates_an_unconfirmed_category_shared_by_its_lines(client, 
 
 def test_refused_category_falls_back_to_the_leaf(client, fakes, monkeypatch):
     monkeypatch.setattr(matching.llm, 'structured', _llm_proposing({'parent_id': 'food.dairy', 'name': 'Sonstiges'}))
-    up = _upload(client, _jpeg(32))
+    up = upload_files(client, jpeg(32))
     worker.drain()
     assert not [c for c in client.get('/api/categories').json() if c['source'] == 'llm']
     rid = client.get(f"/api/uploads/{up['id']}").json()['receipts'][0]['id']

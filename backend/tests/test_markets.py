@@ -1,7 +1,7 @@
 """Market table: one per chain; new stores are filed by sibling, profile or LLM; users rename, merge, move."""
-from app import markets, worker
+from app import markets
 from app.models import Market, Store
-from tests.test_flow import _jpeg, _upload, fakes  # noqa: F401  (fixture)
+from tests.fakes import jpeg, upload_receipt
 
 NO_TSE = {'till_serial': None, 'transaction_number': None, 'signature_counter': None, 'start': None}
 
@@ -9,10 +9,7 @@ NO_TSE = {'till_serial': None, 'transaction_number': None, 'signature_counter': 
 def _receipt(client, fakes, n, chain, name, address):
     fakes.chain = chain
     fakes.receipt.update(store_chain=name, store_address=address)
-    up = _upload(client, _jpeg(80 + n))
-    worker.drain()
-    rid = client.get(f"/api/uploads/{up['id']}").json()['receipts'][0]['id']
-    return client.get(f'/api/receipts/{rid}').json()
+    return upload_receipt(client, jpeg(80 + n))
 
 
 def _market_trace(client, rid):

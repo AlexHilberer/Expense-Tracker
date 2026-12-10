@@ -1,6 +1,5 @@
 """Price history of a selection: normal price before discounts, after discounts, per store."""
-from app import worker
-from tests.test_flow import _jpeg, _upload, fakes  # noqa: F401  (fixture)
+from tests.fakes import jpeg, upload_receipt
 
 RANGE = {'date_from': '2026-11-01', 'date_to': '2026-11-30', 'granularity': 'week'}
 
@@ -10,8 +9,7 @@ def _buy(client, fakes, n, day, chain, store, line):
     fakes.receipt.update(date=day, store_chain=store, store_address=f'{store} 1')
     fakes.receipt['tse']['transaction_number'] = str(500 + n)
     fakes.receipt['lines'][0].update(line)
-    _upload(client, _jpeg(70 + n))
-    worker.drain()
+    upload_receipt(client, jpeg(70 + n))
 
 
 def test_price_history_uses_the_normal_price_and_shows_the_discounted_one(client, fakes):

@@ -56,3 +56,14 @@ def client(db):
     from app.main import app
     with TestClient(app) as c:
         yield c
+
+
+@pytest.fixture
+def fakes(monkeypatch):
+    """Fake extraction pipeline and LLM; tests tweak `fakes.receipt` and `fakes.chain` before uploading."""
+    from app.extraction import llm, pipeline
+    from tests.fakes import FakePipeline, fake_llm
+    fp = FakePipeline()
+    monkeypatch.setattr(pipeline, 'run', fp)
+    monkeypatch.setattr(llm, 'structured', fake_llm)
+    return fp

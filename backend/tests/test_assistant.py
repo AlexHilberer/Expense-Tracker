@@ -3,9 +3,9 @@ import json
 
 import pytest
 
-from app import assistant, matching, worker
+from app import assistant, matching
 from app.models import Category, Product
-from tests.test_flow import _jpeg, _upload, fakes  # noqa: F401  (fixture reuse)
+from tests.fakes import jpeg, upload_receipt
 
 
 def call(tool, **args):
@@ -37,10 +37,8 @@ def _ask(client, text, context=None):
 
 @pytest.fixture
 def item(client, fakes):
-    up = _upload(client, _jpeg(41))
-    worker.drain()
-    rid = client.get(f"/api/uploads/{up['id']}").json()['receipts'][0]['id']
-    return {**next(i for i in client.get(f'/api/receipts/{rid}').json()['items'] if i['type'] == 'product'), 'receipt_id': rid}
+    r = upload_receipt(client, jpeg(41))
+    return {**next(i for i in r['items'] if i['type'] == 'product'), 'receipt_id': r['id']}
 
 
 def test_read_tool_round_trip_and_catalog_in_the_prompt(client, monkeypatch):
