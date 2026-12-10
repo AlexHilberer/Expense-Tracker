@@ -68,7 +68,7 @@ CATALOGUE = [
     ('Pils 6x0,5L', 'Bier', 'drinks.beer', 4.99, 'grocery', 0.2),
     ('Rotwein Merlot 0,75L', 'Rotwein', 'drinks.wine', 5.99, 'grocery', 0.1),
     ('Spülmittel 500ml', 'Spülmittel', 'household.cleaning', 1.25, 'grocery', 0.1),
-    ('Müllbeutel 35L 50ST', 'Müllbeutel', 'household.consumables', 2.49, 'grocery', 0.1),
+    ('Müllbeutel 35L 50ST', 'Müllbeutel', 'household.bags_foil', 2.49, 'grocery', 0.1),
     ('Waschmittel Color 20WL', 'Waschmittel', 'household.laundry', 5.95, 'drugstore', 0.5),
     ('Spülmaschinentabs 40ST', 'Spülmaschinentabs', 'household.dishwasher', 5.45, 'drugstore', 0.3),
     ('Toilettenpapier 8x150BL', 'Toilettenpapier', 'drugstore.paper', 3.95, 'drugstore', 0.6),
@@ -81,9 +81,9 @@ CATALOGUE = [
     ('T-Shirt Basic', 'T-Shirt', 'clothing.men', 7.99, 'fashion', 0.6),
     ('Jeans Slim Fit', 'Jeans', 'clothing.women', 24.99, 'fashion', 0.3),
     ('Socken 5er', 'Socken', 'clothing.underwear_socks', 6.99, 'fashion', 0.5),
-    ('Croissant', 'Croissant', 'eating_out', 1.30, 'bakery', 0.7),
-    ('Cappuccino to go', 'Cappuccino', 'eating_out', 3.20, 'bakery', 0.7),
-    ('Laugenbrezel', 'Brezel', 'eating_out', 0.95, 'bakery', 0.4),
+    ('Croissant', 'Croissant', 'eating_out.cafe_bakery', 1.30, 'bakery', 0.7),
+    ('Cappuccino to go', 'Cappuccino', 'eating_out.cafe_bakery', 3.20, 'bakery', 0.7),
+    ('Laugenbrezel', 'Brezel', 'eating_out.cafe_bakery', 0.95, 'bakery', 0.4),
 ]
 
 

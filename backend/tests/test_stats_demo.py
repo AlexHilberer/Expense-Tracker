@@ -44,3 +44,9 @@ def test_timeseries_splits_by_the_chosen_categories_only(client, db):
     assert _sum(r for r in rows if r['key'] == 'food.produce.fruit') == produce['food.produce.fruit']
     assert _sum(rows) == round(sum(produce.values()), 2)
     demo.clear(db)
+
+
+def test_demo_products_sit_in_existing_leaves(db):
+    from app import taxonomy
+    leaves = taxonomy.leaves(db)
+    assert [a[2] for a in demo.CATALOGUE if a[2] not in leaves] == []
