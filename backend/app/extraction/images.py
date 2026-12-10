@@ -7,11 +7,9 @@ from pathlib import Path
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-try:
-    from pillow_heif import register_heif_opener
-    register_heif_opener()
-except ImportError:  # pragma: no cover
-    pass
+from pillow_heif import register_heif_opener
+
+register_heif_opener()
 
 
 def open_image(path) -> Image.Image:

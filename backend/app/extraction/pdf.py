@@ -13,6 +13,8 @@ from PIL import Image, ImageOps
 
 _BOX_RE = re.compile(rb'/MediaBox\s*\[\s*([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s*\]')
 _HUGE = (0, 0, 2000, 60000)
+RENDER_DPI = 110
+CROP_PADDING = 24
 
 
 def _run(*args) -> str:
@@ -52,11 +54,12 @@ def repair_mediabox(data: bytes) -> bytes:
     return _with_box(data, (max(0, x0), y0, x1, y1))
 
 
-def _padded(box, size, pad=24):
+def _padded(box, size):
+    pad = CROP_PADDING
     return max(0, box[0] - pad), max(0, box[1] - pad), min(size[0], box[2] + pad), min(size[1], box[3] + pad)
 
 
-def render_pages(path, out_dir: Path, prefix: str, dpi: int = 110) -> list[Path]:
+def render_pages(path, out_dir: Path, prefix: str) -> list[Path]:
     """PDF pages as PNGs (MediaBox repaired first), cached in out_dir as <prefix>-<n>.png."""
     cached = sorted(out_dir.glob(f'{prefix}-*.png'), key=lambda p: int(p.stem.rsplit('-', 1)[1]))
     if cached:
@@ -68,7 +71,7 @@ def render_pages(path, out_dir: Path, prefix: str, dpi: int = 110) -> list[Path]
     with tempfile.NamedTemporaryFile(suffix='.pdf') as f:
         f.write(data)
         f.flush()
-        _run('pdftoppm', '-png', '-r', str(dpi), f.name, str(out_dir / prefix))
+        _run('pdftoppm', '-png', '-r', str(RENDER_DPI), f.name, str(out_dir / prefix))
     # pdftoppm pads page numbers (doc-01.png) depending on the page count -> normalise; trim white margins
     for p in out_dir.glob(f'{prefix}-*.png'):
         target = out_dir / f'{prefix}-{int(p.stem.rsplit("-", 1)[1])}.png'

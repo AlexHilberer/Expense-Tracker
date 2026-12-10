@@ -1,10 +1,10 @@
 """raw article text -> generic product -> category.
 
-v1 steps: 1) exact alias (store-specific, then global)  2) LLM batch per receipt with the product tree
+Steps: 1) exact alias (store-specific, then global)  2) LLM batch per receipt with the product tree
 (categories and the products already filed under them), so it reuses an existing product before creating one.
-For a real gap it may propose a new leaf under an inner node (unconfirmed, the receipt goes to review).
-Fuzzy (pg_trgm) and embedding candidates are the next steps. Every decision is stored as an alias with source and
-confidence; user corrections become aliases with confidence 1.0, so the next receipt matches without the LLM.
+For a missing category it may propose a new leaf under an inner node (unconfirmed, the receipt goes to review).
+Every decision is stored as an alias with source and confidence; user corrections become aliases with
+confidence 1.0, so the next receipt matches without the LLM.
 """
 import re
 from difflib import SequenceMatcher
@@ -47,6 +47,7 @@ For each input line return:
 
 
 BIG_CHANGE_BELOW = 0.8   # name similarity; typos ('Kakoa' -> 'Kakao') stay above
+RECATEGORIZE_BATCH = 150
 
 
 def big_change(old: str | None, new: str | None) -> bool:
@@ -221,7 +222,7 @@ RECATEGORIZE = """You sort generic German grocery/household products into a cate
 For each product return the id of the most specific fitting category from the list (only these ids exist)."""
 
 
-def recategorize(db: Session, settings: Settings, batch: int = 150) -> list[tuple[str, str | None, str]]:
+def recategorize(db: Session, settings: Settings) -> list[tuple[str, str | None, str]]:
     """After the taxonomy changed: the LLM re-files every product the user hasn't confirmed (and any left in a non-leaf)."""
     leaves = taxonomy.leaves(db)
     products = [p for p in db.scalars(select(Product).order_by(Product.id))
@@ -231,6 +232,7 @@ def recategorize(db: Session, settings: Settings, batch: int = 150) -> list[tupl
                                    'properties': {'id': {'type': 'integer'},
                                                   'category': {'type': 'string', 'enum': sorted(leaves)}}}}}}
     changes = []
+    batch = RECATEGORIZE_BATCH
     for start in range(0, len(products), batch):
         chunk = {p.id: p for p in products[start:start + batch]}
         text = ('Categories:\n' + '\n'.join(f'{cid}: {path}' for cid, path in sorted(leaves.items()))

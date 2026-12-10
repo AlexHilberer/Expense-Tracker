@@ -14,6 +14,7 @@ from .http import RateLimiter, request
 from .images import exif_rotated, open_image, upright
 
 API_VERSION = '2024-11-30'
+MODEL, LOCALE = 'prebuilt-read', 'de-DE'
 MAX_BYTES = 4 * 1024 * 1024
 MAX_SIDE = 10_000
 _limiter = RateLimiter(min_interval_s=3.2)
@@ -44,9 +45,10 @@ def cache_key(data: bytes, model: str, locale: str) -> str:
     return hashlib.sha256(f'{model}|{API_VERSION}|{locale}|'.encode() + data).hexdigest()
 
 
-def analyze(path: Path, settings, cache=None, model: str = 'prebuilt-read', locale: str = 'de-DE') -> dict:
+def analyze(path: Path, settings, cache=None) -> dict:
     """Returns DocInt's analyzeResult. `cache`: object with get(key)/put(key, model, result) (DB-backed)."""
     data, ctype = prepare_image(Path(path))
+    model, locale = MODEL, LOCALE
     key = cache_key(data, model, locale)
     if cache and (hit := cache.get(key)) is not None:
         return hit

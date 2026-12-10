@@ -402,9 +402,9 @@ def _category_change(db: Session, change):
 
 @router.post('/categories')
 def create_category(parent_id: str = Body(...), name: str = Body(...), synonyms: list[str] = Body([]),
-                    db: Session = Depends(get_db), user=Depends(require_user)):
+                    db: Session = Depends(get_db)):
     """A new subcategory; under a leaf that already holds products this fails until they are moved."""
-    c = _category_change(db, lambda: taxonomy.create_category(db, parent_id, name, synonyms, 'user', user))
+    c = _category_change(db, lambda: taxonomy.create_category(db, parent_id, name, synonyms, 'user'))
     return category_json(c, taxonomy.paths(db), taxonomy.leaves(db))
 
 
@@ -454,11 +454,6 @@ def edit_product(product_id: int, name: str | None = Body(None), category_id: st
     p = services.edit_product(db, product, name, category_id)
     db.commit()
     return {'id': p.id, 'name': p.name, 'category_id': p.category_id, 'merged': p.id != product_id}
-
-
-@router.post('/taxonomy/sync')
-def sync_taxonomy(db: Session = Depends(get_db)):
-    return taxonomy.sync(db, get_settings().taxonomy_file)
 
 
 @router.get('/products')

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from .models import Receipt, Store
 
 NODATE_MIN_OVERLAP = 0.8
+NODATE_MAX_CANDIDATES = 3
 
 
 def _same_store(q, r: Receipt):
@@ -62,7 +63,7 @@ def _overlap(a: set[str], b: set[str]) -> float:
     return len(a & b) / max(len(a | b), 1)
 
 
-def nodate_candidates(db: Session, r: Receipt, limit: int = 3) -> list[Receipt]:
+def nodate_candidates(db: Session, r: Receipt) -> list[Receipt]:
     """Possible earlier copies of a receipt whose date is unknown, best first (any day, any user)."""
     if r.purchase_date is not None or r.total is None:
         return []
@@ -74,4 +75,4 @@ def nodate_candidates(db: Session, r: Receipt, limit: int = 3) -> list[Receipt]:
     if not r.store_id:   # without a store the total alone is too weak
         scored = [(s, c) for s, c in scored if s >= NODATE_MIN_OVERLAP and len(c.items) == len(r.items)]
     scored.sort(key=lambda sc: (-sc[0], -sc[1].id))
-    return [c for _, c in scored[:limit]]
+    return [c for _, c in scored[:NODATE_MAX_CANDIDATES]]

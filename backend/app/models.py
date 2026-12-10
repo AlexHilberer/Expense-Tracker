@@ -90,7 +90,7 @@ class Receipt(Base):
     printed_savings: Mapped[Decimal | None] = mapped_column(Money)
     notes: Mapped[str | None] = mapped_column(Text)
     duplicate_of_id: Mapped[int | None] = mapped_column(ForeignKey('receipts.id', ondelete='SET NULL'))
-    duplicate_level: Mapped[str | None] = mapped_column(String(20))       # file|tse|fuzzy
+    duplicate_level: Mapped[str | None] = mapped_column(String(20))       # tse|fuzzy|nodate
     duplicate_resolution: Mapped[str | None] = mapped_column(String(20))  # same_purchase|bought_twice
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -146,7 +146,6 @@ class ItemDiscount(Base):
     percent: Mapped[float | None] = mapped_column(Float)
     kind: Mapped[str] = mapped_column(String(30))
     already_included: Mapped[bool] = mapped_column(Boolean, default=False)
-    source: Mapped[str] = mapped_column(String(20), default='printed')   # printed|inferred
     source_rows: Mapped[list] = mapped_column(JSONB, default=list)
     item: Mapped[ReceiptItem] = relationship(back_populates='discounts')
 
@@ -204,7 +203,6 @@ class Category(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)      # False = removed from YAML (history kept)
     source: Mapped[str] = mapped_column(String(20), default='yaml', server_default='yaml')   # yaml|user|llm|assistant
     confirmed: Mapped[bool] = mapped_column(Boolean, default=True, server_default='true')  # False = LLM-made, not yet seen
-    created_by_name: Mapped[str | None] = mapped_column(String(200))
 
 
 class Product(Base):
@@ -217,7 +215,6 @@ class Product(Base):
     source: Mapped[str] = mapped_column(String(20), default='llm')
     confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    category: Mapped[Category | None] = relationship()
 
 
 class ProductAlias(Base):

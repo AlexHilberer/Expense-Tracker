@@ -12,6 +12,7 @@ import re
 import statistics
 
 _PRICE = re.compile(r'-?\d+[.,]\d{2}\b')
+ROW_TOLERANCE = 0.55   # share of the median line height within which lines form one row
 
 
 def _row(n, text, page=None, polygons=None, segment=0, doc=0):
@@ -30,7 +31,7 @@ def from_text_lines(lines: list[str]) -> list[dict]:
 
 def _line_item(ln):
     p = ln['polygon']
-    xs, ys = p[0::2], p[1::2]
+    xs = p[0::2]
     # top edge (point 0 -> point 1) gives the text direction of this line
     angle = math.atan2(p[3] - p[1], p[2] - p[0])
     return {'text': ln['content'], 'poly': p, 'x0': min(xs), 'x1': max(xs),
@@ -63,7 +64,7 @@ def split_side_by_side(items, hmed, depth=0):
     return [items]
 
 
-def _segment_rows(items, row_tolerance):
+def _segment_rows(items):
     """Deskew one receipt by the median angle of its long lines, then cluster lines into rows."""
     long_lines = [i['angle'] for i in items if i['w'] > 3 * i['h']] or [i['angle'] for i in items]
     ang = statistics.median(long_lines)
@@ -77,7 +78,7 @@ def _segment_rows(items, row_tolerance):
     hmed = statistics.median(i['h'] for i in items) or 1
     clusters = []
     for it in sorted(items, key=lambda i: i['yc']):
-        if clusters and abs(it['yc'] - clusters[-1]['yc']) < hmed * row_tolerance:
+        if clusters and abs(it['yc'] - clusters[-1]['yc']) < hmed * ROW_TOLERANCE:
             c = clusters[-1]
             c['items'].append(it)
             c['yc'] = sum(i['yc'] for i in c['items']) / len(c['items'])
@@ -95,11 +96,11 @@ def _segment_rows(items, row_tolerance):
     return rows
 
 
-def from_docint(results: list[dict], row_tolerance: float = 0.55, split: bool = True) -> list[dict]:
+def from_docint(results: list[dict]) -> list[dict]:
     """Rebuild visual rows from one or more DocInt read/layout results (one per photo, in order).
 
     Multiple photos are treated as consecutive parts of ONE receipt (rows numbered continuously).
-    Within a single photo, side-by-side receipts are split into segments (if `split`).
+    Within a single photo, side-by-side receipts are split into segments.
     """
     out = []
     for doc, result in enumerate(results):
@@ -108,9 +109,9 @@ def from_docint(results: list[dict], row_tolerance: float = 0.55, split: bool = 
             if not items:
                 continue
             hmed = statistics.median(i['h'] for i in items) or 1
-            segments = split_side_by_side(items, hmed) if split and len(results) == 1 else [items]
+            segments = split_side_by_side(items, hmed) if len(results) == 1 else [items]
             for seg_no, seg in enumerate(segments):
-                for text, polys in _segment_rows(seg, row_tolerance):
+                for text, polys in _segment_rows(seg):
                     out.append(_row(len(out) + 1, text, pg.get('pageNumber'), polys, seg_no, doc))
     return out
 

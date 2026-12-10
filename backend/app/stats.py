@@ -79,7 +79,7 @@ def overview(date_from: date | None = None, date_to: date | None = None, db: Ses
     return {'receipts': len(rs), 'total': round(sum(float(r.total or 0) for r in rs), 2),
             'to_review': db.scalar(select(func.count()).select_from(Receipt).where(Receipt.status == 'needs_review')),
             'by_month': [{'month': k, 'total': round(v, 2)} for k, v in sorted(by_month.items())],
-            'by_store': [{'store': k, 'key': k, 'total': round(v, 2)}
+            'by_store': [{'store': k, 'total': round(v, 2)}
                          for k, v in sorted(by_store.items(), key=lambda x: -x[1])],
             'discounts': {'items': disc[0], 'saved': round(float(disc[1]), 2),
                           'by_kind': [{'kind': k, 'count': n, 'amount': round(-float(a or 0), 2)}

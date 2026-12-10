@@ -307,7 +307,7 @@ def chat(db: Session, settings, messages: list[dict], context: dict) -> dict:
             'usage': usage}
 
 
-def apply(db: Session, actions: list[dict], user: dict | None) -> list[str]:
+def apply(db: Session, actions: list[dict]) -> list[str]:
     """Run confirmed proposals in order as one change; planned category ids map to the real ones."""
     real: dict[str, str] = {}
     done = []
@@ -317,7 +317,7 @@ def apply(db: Session, actions: list[dict], user: dict | None) -> list[str]:
     for a in actions:
         kind = a.get('type')
         if kind == 'create_category':
-            c = taxonomy.create_category(db, m(a['parent_id']), a['name'], a.get('synonyms') or [], 'assistant', user)
+            c = taxonomy.create_category(db, m(a['parent_id']), a['name'], a.get('synonyms') or [], 'assistant')
             real[a['id']] = c.id
         elif kind == 'assign_item':
             item = _item(db, a['item_id'])
@@ -358,10 +358,10 @@ def ask(messages: list[dict] = Body(...), context: dict = Body({}), db: Session 
 
 @router.post('/apply')
 def apply_route(actions: list[dict] = Body(..., embed=True), remember_item_id: int | None = Body(None),
-                db: Session = Depends(get_db), user=Depends(require_user)):
+                db: Session = Depends(get_db)):
     """`remember_item_id`: afterwards, don't ask again about this line's text at its store."""
     try:
-        done = apply(db, actions, user)
+        done = apply(db, actions)
         if remember_item_id is not None:
             item = _item(db, remember_item_id)
             if item is None:

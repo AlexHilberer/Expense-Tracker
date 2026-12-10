@@ -8,12 +8,14 @@
 import base64
 import io
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
 from . import docint, knowledge, llm, pdf, prompt, rows as rowlib, validate
 from .images import open_image, upright
+
+SLICE_HEIGHT, SLICE_OVERLAP = 1600, 200   # px of the long receipt image sent per part to the vision model
 
 
 @dataclass
@@ -29,7 +31,6 @@ class SegmentResult:
     validation: dict
     seconds: float
     second_opinion: dict | None = None
-    extra: dict = field(default_factory=dict)
 
 
 def is_pdf(path: Path) -> bool:
@@ -37,7 +38,8 @@ def is_pdf(path: Path) -> bool:
         return f.read(5) == b'%PDF-'
 
 
-def _image_parts(path, slice_h=1600, overlap=200):
+def _image_parts(path):
+    slice_h, overlap = SLICE_HEIGHT, SLICE_OVERLAP
     im = upright(open_image(path)).convert('L')
     w, h = im.size
     parts, y = [], 0

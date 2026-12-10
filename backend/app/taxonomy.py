@@ -120,7 +120,7 @@ def sibling(db: Session, parent_id: str, name: str) -> Category | None:
 
 
 def create_category(db: Session, parent_id: str, name: str, synonyms: list[str] | None = None,
-                    source: str = 'user', user: dict | None = None) -> Category:
+                    source: str = 'user') -> Category:
     """New node under an active parent; a sibling with the same name is reused instead of duplicated."""
     parent, name = active(db, parent_id), clean_name(name)
     if (same := sibling(db, parent.id, name)):
@@ -130,8 +130,7 @@ def create_category(db: Session, parent_id: str, name: str, synonyms: list[str] 
     while db.get(Category, cid) is not None:
         cid, n = f'{base}_{n}', n + 1
     c = Category(id=cid, name=name, parent_id=parent.id, synonyms=[s.strip() for s in synonyms or [] if s.strip()],
-                 active=True, source=source, confirmed=source != 'llm',
-                 created_by_name=(user or {}).get('name') or (user or {}).get('email'))
+                 active=True, source=source, confirmed=source != 'llm')
     db.add(c)
     db.flush()
     return c
