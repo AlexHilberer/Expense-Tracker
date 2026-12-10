@@ -1,4 +1,4 @@
-"""Store knowledge as DATA (SYSTEM_SKETCH.md 12f). Nothing store-specific lives in code:
+"""Store knowledge as DATA. Nothing store-specific lives in code:
 - profiles: store_profiles/*.yaml (names, identifiers, optional short layout notes)
 - learned examples: verified receipts of the same chain (rows + corrected result) as few-shot examples
 """

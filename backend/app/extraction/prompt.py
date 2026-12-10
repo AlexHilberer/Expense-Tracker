@@ -1,6 +1,6 @@
 """Output schema and the GENERIC receipt rules. Store-specific knowledge is data: see knowledge.py / profiles/.
 
-Lessons baked in (SYSTEM_SKETCH.md 12-12e):
+Lessons baked in:
 - raw_text = article name only, copied verbatim (no quantity/price, no spelling 'fixes')
 - discounts attach to an article only when clearly identifiable; otherwise receipt_adjustments (never force)
 - every value references its source rows (highlighting + OCR cross-check)

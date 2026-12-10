@@ -1,4 +1,4 @@
-# Category taxonomy (SYSTEM_SKETCH.md 8). Source of truth; synced into the DB on app start.
+# Category taxonomy. Source of truth; synced into the DB on app start.
 #
 # Rules:
 # - `id` is a stable slug and NEVER reused or changed. Moving a node = move it in the tree, keep its id.

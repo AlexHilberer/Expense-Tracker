@@ -1,4 +1,4 @@
-"""Store knowledge as DATA (SYSTEM_SKETCH.md 12f): profiles in profiles/*.yaml and verified examples
+"""Store knowledge as DATA: profiles in profiles/*.yaml and verified examples
 (golden files with "verified": true). Nothing store-specific lives in code.
 
 Modes (for the comparison generic vs. profile vs. learned examples):

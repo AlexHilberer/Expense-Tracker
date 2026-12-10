@@ -1,6 +1,6 @@
 """Azure Document Intelligence (v4.0, 2024-11-30) client tuned for the F0 free tier.
 
-F0 limits we design around (see SYSTEM_SKETCH.md 12): 4 MB per file, only the first 2 PDF pages,
+F0 limits we design around: 4 MB per file, only the first 2 PDF pages,
 50..10,000 px per image side, PDF pages <= 17x17 inch, ~20 calls/min including status polls, 500 pages/month.
 """
 import hashlib

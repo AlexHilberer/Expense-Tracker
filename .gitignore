@@ -28,3 +28,7 @@ frontend/dist/
 .venv/
 *.egg-info/
 .pytest_cache/
+
+# internal notes (local only)
+CLAUDE.md
+SYSTEM_SKETCH.md

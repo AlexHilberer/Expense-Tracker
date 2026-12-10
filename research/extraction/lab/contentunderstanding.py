@@ -1,4 +1,4 @@
-"""Reference only: how the Azure Content Understanding comparison was run (SYSTEM_SKETCH.md 12c).
+"""Reference only: how the Azure Content Understanding comparison was run.
 
 Not part of the recommended pipeline (no quality gain over the hybrid, extra cost, less control). Kept so the
 comparison can be repeated. Requirements on the Foundry resource:

@@ -1,4 +1,4 @@
-"""Static HTML debug view per extraction record (prototype of the frontend view, SYSTEM_SKETCH.md 12g).
+"""Static HTML debug view per extraction record (prototype of the frontend view).
 
 Self-contained page: photo with row overlays (click a row or an item -> linked highlighting), row list, extracted
 items/discounts/adjustments with source rows, checks, pipeline trace (store detection, profile, examples used,

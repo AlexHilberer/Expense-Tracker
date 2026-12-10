@@ -1,8 +1,7 @@
 # Receipt extraction lab
 
-Reproducible experiments behind the extraction design in [`SYSTEM_SKETCH.md`](../../SYSTEM_SKETCH.md) (sections 11–12e).
-This is research code, not the app. The production pipeline will reuse the ideas (and probably `rows.py`,
-`validate.py`, `prompt.py`), but not this CLI.
+Reproducible experiments behind the extraction design of the app (`backend/app/extraction/`).
+This is research code, not the app: the production pipeline grew out of these modules, the CLI stays here.
 
 ## Recommended pipeline (as tested)
 
@@ -18,7 +17,7 @@ Photo / image ──► Azure DocInt prebuilt-read (F0, free) ──────
                                                            second opinion: LLM reads the image ──► review inbox
 ```
 
-Why this shape (details and numbers in the sketch):
+Why this shape:
 
 | Option | Result on our samples | Verdict |
 |---|---|---|

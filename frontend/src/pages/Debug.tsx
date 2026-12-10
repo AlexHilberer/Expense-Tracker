@@ -1,4 +1,4 @@
-// Extraction debug view (SYSTEM_SKETCH.md 12g): photo + OCR rows + result + checks + pipeline trace + prompt
+// Extraction debug view: photo + OCR rows + result + checks + pipeline trace + prompt
 // + second opinion. Everything is linked: click a row, a box or a result line to highlight its source rows.
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from '@tanstack/react-router'

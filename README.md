@@ -1,7 +1,7 @@
 # Expense Tracker
 
 Personal purchase history from receipt photos: photo → OCR (Azure Document Intelligence, free tier) → LLM
-(Foundry) → checks → products & categories → dashboard. Spec and decisions: [`SYSTEM_SKETCH.md`](SYSTEM_SKETCH.md).
+(Foundry) → checks → products & categories → dashboard.
 
 ```
 backend/          FastAPI + SQLAlchemy + Alembic, extraction pipeline, Postgres job worker, tests

@@ -1,4 +1,4 @@
-"""Extraction pipeline (SYSTEM_SKETCH.md 12d/12f):
+"""Extraction pipeline:
 
   PDF with text layer -> pdftotext (+MediaBox repair) ─┐
   photo -> DocInt prebuilt-read (F0) -> rows (deskew,  ├─> LLM (generic rules + store profile + learned examples)

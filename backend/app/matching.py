@@ -1,4 +1,4 @@
-"""raw article text -> generic product -> category (SYSTEM_SKETCH.md 5).
+"""raw article text -> generic product -> category.
 
 v1 steps: 1) exact alias (store-specific, then global)  2) LLM batch per receipt with the product tree
 (categories and the products already filed under them), so it reuses an existing product before creating one.

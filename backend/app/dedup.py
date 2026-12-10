@@ -1,4 +1,4 @@
-"""Duplicate detection (SYSTEM_SKETCH.md 10).
+"""Duplicate detection.
 1 file:  identical file bytes (checked at upload)
 2 tse:   same fiscal transaction (till serial + transaction number) -> same purchase, certain
 3 fuzzy: same market + date + total, time within 2 minutes -> maybe "bought twice" -> ask the user

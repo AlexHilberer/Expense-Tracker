@@ -1,4 +1,4 @@
-"""Data model (SYSTEM_SKETCH.md 9). Money as NUMERIC, raw extraction artefacts as JSONB."""
+"""Data model. Money as NUMERIC, raw extraction artefacts as JSONB."""
 from datetime import date, datetime, time
 from decimal import Decimal
 
