@@ -20,9 +20,9 @@ export function Analyse() {
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl md:text-3xl font-semibold tracking-tight mr-auto">Analyse</h1>
         <div className="seg">
-          <button aria-pressed={view === 'period'} onClick={() => navigate({ search: s => ({ ...s, view: 'period' }) })}>Übersicht</button>
-          <button aria-pressed={view === 'range'} onClick={() => navigate({ search: s => ({ ...s, view: 'range' }) })}>Frei</button>
-          <button aria-pressed={view === 'insights'} onClick={() => navigate({ search: s => ({ ...s, view: 'insights' }) })}>Einblicke</button>
+          <button aria-pressed={view === 'period'} onClick={() => navigate({ search: s => ({ ...s, view: 'period' }), resetScroll: false })}>Übersicht</button>
+          <button aria-pressed={view === 'range'} onClick={() => navigate({ search: s => ({ ...s, view: 'range' }), resetScroll: false })}>Frei</button>
+          <button aria-pressed={view === 'insights'} onClick={() => navigate({ search: s => ({ ...s, view: 'insights' }), resetScroll: false })}>Einblicke</button>
         </div>
       </div>
       {view === 'range' ? <RangeView /> : view === 'insights' ? <InsightsView /> : <PeriodView />}

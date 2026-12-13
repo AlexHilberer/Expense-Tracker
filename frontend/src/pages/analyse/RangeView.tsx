@@ -40,7 +40,7 @@ export function RangeView() {
   const today = parseIso(undefined)
   const from = s.from ?? defaultRange(today).date_from, to = s.to ?? iso(today)
   const g = s.g ?? 'week', by = s.by ?? 'category'
-  const set = (patch: Partial<AnalyseSearch>) => navigate({ search: x => ({ ...x, ...patch }), replace: true })
+  const set = (patch: Partial<AnalyseSearch>) => navigate({ search: x => ({ ...x, ...patch }), replace: true, resetScroll: false })
   const [picking, setPicking] = useState(false)
   const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories, staleTime: 60000 })
   const order = useMemo(() => treeOrder(cats.data ?? []), [cats.data])

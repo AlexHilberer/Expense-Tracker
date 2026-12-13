@@ -17,7 +17,7 @@ import { SpendChart } from './SpendChart'
 export function PeriodView() {
   const search = useSearch({ from: '/analyse' })
   const navigate = useNavigate({ from: '/analyse' })
-  const set = (patch: Partial<AnalyseSearch>) => navigate({ search: s => ({ ...s, ...patch }), replace: true })
+  const set = (patch: Partial<AnalyseSearch>) => navigate({ search: s => ({ ...s, ...patch }), replace: true, resetScroll: false })
 
   const period = useMemo(() => periodOf(search.p ?? 'week', parseIso(search.d)), [search.p, search.d])
   const cmpPeriod = useMemo(() => comparison(period), [period])

@@ -49,7 +49,7 @@ function PriceHistory({ from, to }: { from: string; to: string }) {
     <Section title="Preisentwicklung" sub={d?.products ? `${d.products} ${d.products === 1 ? "Produkt" : "Produkte"} · pro ${unit}` : undefined}
              hint="Durchschnittspreis pro kg, l oder Stück der Auswahl. Normalpreis = ohne Rabatte; gestrichelt = was du tatsächlich bezahlt hast.">
       <ProductSelect category={s.pcat} products={products}
-                     onChange={(pcat, ids) => navigate({ search: x => ({ ...x, pcat, pids: ids.length ? ids.join(',') : undefined }), replace: true })} />
+                     onChange={(pcat, ids) => navigate({ search: x => ({ ...x, pcat, pids: ids.length ? ids.join(',') : undefined }), replace: true, resetScroll: false })} />
       {!selected ? <Empty>Produkt oder Kategorie wählen</Empty>
         : !d?.series.length ? <Empty>{q.isLoading ? 'Lädt…' : 'Keine Käufe mit Menge im Zeitraum.'}</Empty>
         : <>
@@ -101,7 +101,7 @@ export function InsightsView() {
           <h2 className="text-xl font-semibold tracking-tight">Einblicke</h2>
           <p className="text-sm text-muted">{fmtDate(from)} – {fmtDate(to)}</p>
         </div>
-        <QuickRanges ranges={quick} from={from} to={to} onPick={r => navigate({ search: x => ({ ...x, from: r.range.date_from, to: r.range.date_to }), replace: true })} />
+        <QuickRanges ranges={quick} from={from} to={to} onPick={r => navigate({ search: x => ({ ...x, from: r.range.date_from, to: r.range.date_to }), replace: true, resetScroll: false })} />
       </header>
 
       <section className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-4">
