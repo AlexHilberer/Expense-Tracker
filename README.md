@@ -22,6 +22,8 @@ price history per product.
   its source rows. Receipts that fail get a second reading from the image; open points go to review.
 - **Review workspace:** the receipt image with highlighted rows next to editable lines, re-checked live while
   editing. Lines without a confident match, missing dates and possible duplicates are flagged.
+- **Manual entry:** a short form for receipts without a photo: market, date, and per line a catalog product or a
+  new product with its category. Lines left without a category are filed by the LLM.
 - **Duplicates:** detected from fiscal (TSE) data, store, date and total, or identical lines, across all users.
 - **Products and categories:** each line is matched to a generic product in a category tree. The LLM explores
   the catalog step by step with tools (outline a group, open a leaf's products, fuzzy search) instead of
@@ -34,10 +36,12 @@ price history per product.
 - **Markets:** branches of a chain are grouped into one market, assigned automatically from store profiles.
 - **Analysis:** week, month and year views with comparison periods, free date ranges by category or market, basket
   facts, weekday rhythm, cheapest market per product, and price history of a product or a whole category, before
-  and after discounts.
+  and after discounts. Tapping a market or category lists its receipts for the period, with the category's share
+  of each.
 - **Export:** CSV of lines, receipts, products and categories for any date range.
 - **Accounts:** optional OpenID Connect login; every receipt shows who added it.
-- **Mobile first:** every page works at 390 px width; dark theme; no external requests (fonts and icons are bundled).
+- **Mobile first:** every page works at 390 px width; phones and tablets share one touch layout, desktop starts at
+  1280 px; dark theme; no external requests (fonts and icons are bundled).
 
 | | |
 |---|---|
