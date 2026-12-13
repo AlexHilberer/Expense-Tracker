@@ -12,8 +12,10 @@ mkdirSync(out, { recursive: true })
 
 const browser = await chromium.launch({ executablePath: findChromium() })
 const failures = []
-async function visit(path, name, { mobile = false, check } = {}) {
-  const page = await browser.newPage(mobile ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 } : { viewport: { width: 1440, height: 1000 } })
+async function visit(path, name, { mobile = false, tablet, check } = {}) {
+  const viewport = tablet ?? (mobile ? { width: 390, height: 844 } : { width: 1440, height: 1000 })
+  const page = await browser.newPage({ viewport, deviceScaleFactor: mobile || tablet ? 2 : 1 })
+  mobile ||= !!tablet
   const errors = []
   page.on('pageerror', e => errors.push(String(e)))
   page.on('console', m => m.type() === 'error' && errors.push(m.text()))
@@ -27,6 +29,7 @@ async function visit(path, name, { mobile = false, check } = {}) {
       .map(el => el.textContent.trim().slice(0, 40)))
     if (cut.length) errors.push('cut-off text: ' + cut.slice(0, 5).join(' | '))
     if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) errors.push('page scrolls sideways')
+    if (tablet && await page.getByText('Haushaltsbuch').isVisible()) errors.push('tablet shows the desktop sidebar')
   }
   await page.screenshot({ path: join(out, `${name}.png`), fullPage: !mobile })
   console.log(`${errors.length ? 'FAIL' : 'ok  '} ${name.padEnd(22)} ${path}${errors.length ? '\n     ' + errors.join('\n     ') : ''}`)
@@ -136,6 +139,11 @@ await visit('/review', 'review', {
     if (await p.getByText('Unsichere Produktzuordnungen').count()) throw new Error('second review list still shown')
   },
 })
+for (const [label, tablet] of [['portrait', { width: 820, height: 1180 }], ['landscape', { width: 1180, height: 820 }]]) {
+  await visit('/', `tablet-${label}-start`, { tablet })
+  await visit('/analyse?p=month', `tablet-${label}-analyse`, { tablet })
+  if (withPhoto) await visit(`/receipts/${withPhoto.id}`, `tablet-${label}-receipt`, { tablet })
+}
 if (withPhoto) {
   await visit(`/receipts/${withPhoto.id}`, 'receipt-detail', {
     check: async p => {

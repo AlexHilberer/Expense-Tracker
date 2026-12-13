@@ -13,7 +13,7 @@ import { patchLine } from './edit'
 
 type Line = ReceiptJson['lines'][number]
 const LAYERS: [Layer, string][] = [['problems', 'Probleme'], ['all', 'Alle'], ['none', 'Aus']]
-const small = () => window.matchMedia('(max-width: 1023px)').matches
+const small = () => window.matchMedia('(max-width: 1279px)').matches
 
 function withItemIds(json: ReceiptJson, r?: Receipt): ReceiptJson {
   return { ...json, lines: json.lines.map((l, i) => ({ ...l, _item: r?.items[i]?.id })) }

@@ -11,6 +11,9 @@
   --color-accent: #338ced;
   --color-up: #eb6263;
   --color-down: #0aac23;
+  /* tablets in both orientations get the phone layout; desktop starts at 1280 px */
+  --breakpoint-md: 80rem;
+  --breakpoint-lg: 80rem;
 }
 
 html { color-scheme: dark; }
