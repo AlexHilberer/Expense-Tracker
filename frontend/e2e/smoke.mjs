@@ -300,7 +300,24 @@ await visit('/products', 'markets-mobile', {
     await p.getByRole('combobox', { name: /^Markt für / }).first().waitFor()
   },
 })
-await visit('/receipts/new', 'manual-entry')
+await visit('/receipts/new', 'manual-entry', {
+  mobile: true,
+  check: async p => {                                        // catalog product -> saved with that product, no AI needed
+    const product = products.find(x => x.category_path)
+    await p.getByLabel('Markt', { exact: true }).selectOption({ index: 1 })
+    await p.getByLabel('Produkt', { exact: true }).fill(product.name)
+    await p.getByText(product.category_path).waitFor()
+    await p.getByLabel('Einzelpreis').fill('1,99')
+    await p.getByRole('button', { name: 'Speichern' }).click()
+    await p.waitForURL(/\/receipts\/\d+$/)
+    const id = p.url().split('/').pop()
+    const saved = await (await fetch(`${base}/api/receipts/${id}`)).json()
+    await fetch(`${base}/api/receipts/${id}`, { method: 'DELETE' })
+    const item = saved.items[0]
+    if (item?.product?.id !== product.id || item.match_source !== 'user' || saved.total !== 1.99)
+      throw new Error(`manual line saved as ${JSON.stringify(item?.product)} (${item?.match_source}), total ${saved.total}`)
+  },
+})
 
 {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } })

@@ -7,10 +7,10 @@ from pathlib import Path
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
-from . import dedup, markets, matching, quantities, stats
+from . import dedup, markets, matching, quantities, stats, taxonomy
 from .config import Settings
 from .extraction import knowledge, pdf, pipeline, validate
-from .models import (Category, Document, ExtractionRun, ItemDiscount, Job, OcrCache, Product, ProductAlias, Receipt, ReceiptAdjustment,
+from .models import (Category, Document, ExtractionRun, ItemDiscount, Job, Market, OcrCache, Product, ProductAlias, Receipt, ReceiptAdjustment,
                      ReceiptItem, Store, Upload)
 from .storage import LocalStorage
 
@@ -391,9 +391,9 @@ def assign_product(db: Session, item: ReceiptItem, product_name: str, category_i
         alias.always_review = True
     touched = {item.receipt}
     for other in db.scalars(select(ReceiptItem).where(ReceiptItem.raw_text == item.raw_text,
-                                                      ReceiptItem.match_source != 'user')):
+                                                      ReceiptItem.match_source.is_distinct_from('user'))):
         if other.id == item.id or (other.receipt.store and (other.receipt.store.chain or '') == chain):
-            other.product_id, other.match_source, other.match_confidence = product.id, 'user', 1.0
+            other.product, other.match_source, other.match_confidence = product, 'user', 1.0
             other.needs_review = False
             touched.add(other.receipt)
     db.flush()
@@ -493,10 +493,26 @@ def set_pack(db: Session, item: ReceiptItem, size: Decimal | None, unit: str | N
 
 
 def create_manual(db: Session, data: dict, user: dict | None = None) -> Receipt:
+    """Lines with `product_id` or `category_id` are assigned like a user correction; the rest is matched later."""
     r = Receipt(source='manual', verified=True, **added_by(user))
     db.add(r)
     db.flush()
     apply_json(db, r, data, None)
+    market_id = data.get('market_id')
+    if market_id and r.store and db.get(Market, market_id) and not db.scalar(
+            select(func.count()).select_from(Receipt).where(Receipt.store_id == r.store.id, Receipt.id != r.id)):
+        r.store.market_id = market_id                   # a new store follows the market the user picked
+    leaves = taxonomy.leaves(db)
+    for item, line in zip(r.items, data.get('lines') or []):
+        if line.get('product_id'):
+            product = db.get(Product, line['product_id'])
+            if product is None:
+                raise ValueError(f"unknown product {line['product_id']}")
+            assign_product(db, item, product.name, product.category_id)
+        elif line.get('category_id'):
+            if line['category_id'] not in leaves:
+                raise ValueError(f"{line['category_id']} is not a leaf category")
+            assign_product(db, item, item.raw_text, line['category_id'])
     refresh_review(db, r, None)
     enqueue(db, 'match', receipt_id=r.id)
     db.commit()

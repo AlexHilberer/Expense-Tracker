@@ -320,7 +320,11 @@ def set_item_pack(item_id: int, size: Decimal | None = Body(None), unit: str | N
 
 @router.post('/receipts')
 def manual_receipt(data: dict = Body(...), db: Session = Depends(get_db), user: dict | None = Depends(require_user)):
-    r = services.create_manual(db, data, user)
+    try:
+        r = services.create_manual(db, data, user)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(400, str(e)) from None
     return get_receipt(r.id, db)
 
 
