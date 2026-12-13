@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { api, fmtAmount, type Category, type Range } from '../../api'
+import { Icon } from '../../components/Icon'
 import { RankBars } from './RankBars'
 
 export function CategoryPanel({ cur, cmp, path, onPath, cats }: {
@@ -30,6 +31,8 @@ export function CategoryPanel({ cur, cmp, path, onPath, cats }: {
             <button className={i < path.length - 1 ? 'link' : 'text-ink'} onClick={() => onPath(path.slice(0, i + 1))}>{cats[id]?.name ?? id}</button>
           </span>
         ))}
+        {parent && <Link to="/receipts" search={{ cat: parent, from: cur.date_from, to: cur.date_to }} className="ml-auto inline-flex items-center gap-1 link">
+          <Icon name="receipts" className="size-3.5" />Belege</Link>}
       </nav>
       {!isLeaf && <RankBars rows={rows} onPick={r => onPath([...path, r.id])} />}
       {isLeaf && (

@@ -64,12 +64,13 @@ def store_label(s: Store | None) -> str:
 @router.get('/overview')
 def overview(date_from: date | None = None, date_to: date | None = None, db: Session = Depends(get_db)):
     rs = db.scalars(counted(select(Receipt).options(selectinload(Receipt.store).selectinload(Store.market)), date_from, date_to)).all()
-    by_month, by_store = defaultdict(float), defaultdict(float)
+    by_month, by_store, market_ids = defaultdict(float), defaultdict(float), {}
     for r in rs:
         if r.total is None:
             continue
         by_month[r.purchase_date.strftime('%Y-%m') if r.purchase_date else 'unknown'] += float(r.total)
         by_store[store_label(r.store)] += float(r.total)
+        market_ids[store_label(r.store)] = r.store.market_id if r.store else None
     disc = db.execute(counted(
         select(func.count(), func.coalesce(func.sum(ReceiptItem.line_total - ReceiptItem.paid_total), 0))
         .select_from(ReceiptItem).join(Receipt).where(ReceiptItem.paid_total < ReceiptItem.line_total),
@@ -80,7 +81,7 @@ def overview(date_from: date | None = None, date_to: date | None = None, db: Ses
     return {'receipts': len(rs), 'total': round(sum(float(r.total or 0) for r in rs), 2),
             'to_review': db.scalar(select(func.count()).select_from(Receipt).where(Receipt.status == 'needs_review')),
             'by_month': [{'month': k, 'total': round(v, 2)} for k, v in sorted(by_month.items())],
-            'by_store': [{'store': k, 'total': round(v, 2)}
+            'by_store': [{'store': k, 'market_id': market_ids[k], 'total': round(v, 2)}
                          for k, v in sorted(by_store.items(), key=lambda x: -x[1])],
             'discounts': {'items': disc[0], 'saved': round(float(disc[1]), 2),
                           'by_kind': [{'kind': k, 'count': n, 'amount': round(-float(a or 0), 2)}

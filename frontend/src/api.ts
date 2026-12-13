@@ -34,6 +34,7 @@ export type ReceiptSummary = {
   store: Store | null; date: string | null; time: string | null; total: number | null; currency: string
   date_source: 'printed' | 'user' | 'fallback' | null; upload_date: string | null
   items: number; review_reasons: Reason[]; items_to_review: number; created_at: string; thumb: string | null
+  category_total?: number | null
   added_by: AddedBy | null; matching: boolean
 }
 export type AddedBy = { sub: string | null; name: string | null }
@@ -73,7 +74,7 @@ export type ProductDetail = {
 }
 export type Overview = {
   receipts: number; total: number; to_review: number
-  by_month: { month: string; total: number }[]; by_store: { store: string; total: number }[]
+  by_month: { month: string; total: number }[]; by_store: { store: string; market_id: number | null; total: number }[]
   discounts: { items: number; saved: number; by_kind: { kind: string; count: number; amount: number }[] }
 }
 export type Insights = {
@@ -124,7 +125,7 @@ export const api = {
   upload: (files: File[]) => { const f = new FormData(); files.forEach(x => f.append('files', x, x.name)); return req<Upload>('POST', '/api/uploads', f) },
   reprocess: (id: number) => req<Upload>('POST', `/api/uploads/${id}/reprocess`),
   deleteUpload: (id: number) => req('DELETE', `/api/uploads/${id}`),
-  receipts: (p: { status?: string; q?: string; added_by?: string; limit?: number } & Range = {}) => req<ReceiptSummary[]>('GET', `/api/receipts${qs(p)}`),
+  receipts: (p: { status?: string; q?: string; added_by?: string; market_id?: string; category_id?: string; limit?: number } & Range = {}) => req<ReceiptSummary[]>('GET', `/api/receipts${qs(p)}`),
   receipt: (id: number) => req<Receipt>('GET', `/api/receipts/${id}`),
   debug: (id: number) => req<Debug>('GET', `/api/receipts/${id}/debug`),
   correct: (id: number, data: ReceiptJson) => req<Receipt>('PUT', `/api/receipts/${id}`, data),

@@ -39,6 +39,8 @@ export function Start() {
   const ov = useQuery({ queryKey: ['overview', cur], queryFn: () => api.overview(cur) })
   const prev = useQuery({ queryKey: ['overview', cmp], queryFn: () => api.overview(cmp) })
   const cats = useQuery({ queryKey: ['catStats', undefined, cur], queryFn: () => api.catStats(cur) })
+  const nav = useNavigate()
+  const receiptsOf = (filter: { market?: string; cat?: string }) => void nav({ to: '/receipts', search: { ...filter, from: cur.date_from, to: cur.date_to } })
   const { title, sub } = label(week)
   const o = ov.data
   const perDay = o ? o.total / Math.max(elapsedDays(week), 1) : null
@@ -75,12 +77,13 @@ export function Start() {
       <div className="grid gap-4 md:grid-cols-3 [&>*]:min-w-0">
         <section className="card">
           <h2 className="card-title mb-3">Kategorien</h2>
-          <RankBars rows={(cats.data ?? []).filter(c => !c.id.startsWith('_')).slice(0, 5).map(c => ({ id: c.id, name: c.name, total: c.total }))}
-                    empty="Diese Woche noch nichts eingekauft." />
+          <RankBars rows={(cats.data ?? []).filter(c => !c.id.startsWith('_')).slice(0, 5).map(c => ({ id: c.id, name: c.name, total: c.total, clickable: true }))}
+                    onPick={r => receiptsOf({ cat: r.id })} empty="Diese Woche noch nichts eingekauft." />
         </section>
         <section className="card">
           <h2 className="card-title mb-3">Märkte</h2>
-          <RankBars rows={(o?.by_store ?? []).slice(0, 5).map(s => ({ id: s.store, name: s.store, total: s.total }))} empty="Diese Woche noch nichts eingekauft." />
+          <RankBars rows={(o?.by_store ?? []).slice(0, 5).map(s => ({ id: String(s.market_id ?? s.store), name: s.store, total: s.total, clickable: !!s.market_id }))}
+                    onPick={r => receiptsOf({ market: r.id })} empty="Diese Woche noch nichts eingekauft." />
         </section>
         <ReceiptList range={cur} title="Einkäufe" />
       </div>

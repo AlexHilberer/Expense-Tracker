@@ -80,7 +80,8 @@ export function PeriodView() {
         <CategoryPanel cur={cur} cmp={cmp} path={path} cats={byId} onPath={p => set({ cat: p.length ? p.join(',') : undefined })} />
         <div className="card">
           <h2 className="card-title mb-3">Märkte</h2>
-          <RankBars rows={(o?.by_store ?? []).map(s => ({ id: s.store, name: s.store, total: s.total, before: prevStores.get(s.store) ?? 0 }))} />
+          <RankBars rows={(o?.by_store ?? []).map(s => ({ id: String(s.market_id ?? s.store), name: s.store, total: s.total, before: prevStores.get(s.store) ?? 0, clickable: !!s.market_id }))}
+                    onPick={r => navigate({ to: '/receipts', search: { market: r.id, from: cur.date_from, to: cur.date_to } })} />
         </div>
         <div className="card">
           <h2 className="card-title mb-3">Top-Produkte</h2>

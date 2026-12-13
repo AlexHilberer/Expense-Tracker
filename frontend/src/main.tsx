@@ -13,7 +13,7 @@ import { ManualEntry } from './pages/ManualEntry'
 import { ProductDetail, Products } from './pages/Products'
 import { ReceiptDetail, type ReceiptSearch } from './pages/ReceiptDetail'
 import { Start } from './pages/Start'
-import { Receipts } from './pages/Receipts'
+import { Receipts, type ReceiptsSearch } from './pages/Receipts'
 import { Review, type ReviewSearch } from './pages/Review'
 import './queue'
 
@@ -30,7 +30,8 @@ const routes = [
                   by: ['category', 'store'].includes(s.by as string) ? s.by as AnalyseSearch['by'] : undefined,
                   cats: str(s.cats), pcat: str(s.pcat), pids: typeof s.pids === 'number' ? String(s.pids) : str(s.pids) }) }),
   createRoute({ getParentRoute: () => root, path: '/capture', component: Capture }),
-  createRoute({ getParentRoute: () => root, path: '/receipts', component: Receipts }),
+  createRoute({ getParentRoute: () => root, path: '/receipts', component: Receipts,
+                validateSearch: (s: Record<string, unknown>): ReceiptsSearch => ({ market: s.market ? String(s.market) : undefined, cat: str(s.cat), from: str(s.from), to: str(s.to) }) }),
   createRoute({ getParentRoute: () => root, path: '/receipts/new', component: ManualEntry }),
   createRoute({ getParentRoute: () => root, path: '/receipts/$id', component: ReceiptDetail,
                 validateSearch: (s: Record<string, unknown>): ReceiptSearch => ({ review: s.review === true || s.review === 'true' || undefined }) }),

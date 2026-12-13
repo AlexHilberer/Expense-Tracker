@@ -71,6 +71,26 @@ await visit('/analyse?p=month', 'analyse-month', {
     await products.waitFor({ timeout: 5000 })
   },
 })
+await visit('/analyse?p=month', 'drill-category', {
+  mobile: true,
+  check: async p => {                                        // category -> its receipts with the category's share
+    const card = p.locator('.card', { hasText: 'Kategorien' })
+    await card.locator('li button:enabled').first().click()
+    await card.getByRole('link', { name: 'Belege', exact: true }).click()
+    await p.waitForURL(/\/receipts\?.*cat=/)
+    await p.getByLabel('Filter entfernen').waitFor()
+    await p.getByText(/^davon /).first().waitFor()
+  },
+})
+await visit('/', 'drill-market', {
+  mobile: true,
+  check: async p => {                                        // market bar -> that market's receipts this week
+    await p.locator('section', { hasText: 'Märkte' }).locator('li button:enabled').first().click()
+    await p.waitForURL(/\/receipts\?.*market=/)
+    await p.getByLabel('Filter entfernen').waitFor()
+    if (!(await p.locator('a[href^="/receipts/"]').count())) throw new Error('no receipts for the market')
+  },
+})
 await visit('/analyse?p=month', 'analyse-export', {
   check: async p => {
     await p.locator('summary', { hasText: 'CSV' }).first().click()
@@ -312,6 +332,7 @@ await visit('/receipts/new', 'manual-entry', {
     await p.waitForURL(/\/receipts\/\d+$/)
     const id = p.url().split('/').pop()
     const saved = await (await fetch(`${base}/api/receipts/${id}`)).json()
+    await p.goto(base + '/receipts')                         // leave before deleting, the detail page keeps polling
     await fetch(`${base}/api/receipts/${id}`, { method: 'DELETE' })
     const item = saved.items[0]
     if (item?.product?.id !== product.id || item.match_source !== 'user' || saved.total !== 1.99)

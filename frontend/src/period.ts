@@ -51,6 +51,8 @@ export function label(p: Period): { title: string; sub: string } {
   return { title: String(p.from.getFullYear()), sub: 'Gesamtjahr' }
 }
 export const monthName = (m: number) => MONTHS[m]
+/** '7.12. – 13.12.2026' for a date range in ISO form. */
+export const rangeText = (from: string, to: string) => `${short(parseIso(from))} – ${short(parseIso(to))}${parseIso(to).getFullYear()}`
 
 /** Part of the period already elapsed (1 for past periods), for a fair comparison with the previous one. */
 export function elapsedDays(p: Period, today = parseIso(undefined)): number {

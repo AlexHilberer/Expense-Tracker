@@ -196,9 +196,18 @@ def document_thumb(doc_id: int, db: Session = Depends(get_db)):
 @router.get('/receipts')
 def list_receipts(status: str | None = None, store_id: int | None = None, q: str | None = None,
                   date_from: date | None = None, date_to: date | None = None, added_by: str | None = None,
+                  market_id: int | None = None, category_id: str | None = None,
                   limit: int = 100, offset: int = 0, db: Session = Depends(get_db)):
-    stmt = select(Receipt).options(selectinload(Receipt.items), selectinload(Receipt.store),
-                                   selectinload(Receipt.upload).selectinload(Upload.documents))
+    """`market_id`/`category_id` drill down from the stats, so they count like the stats do."""
+    stmt = select(Receipt).options(selectinload(Receipt.items).selectinload(ReceiptItem.product),
+                                   selectinload(Receipt.store), selectinload(Receipt.upload).selectinload(Upload.documents))
+    in_category = taxonomy.in_subtree(Product.category_id, category_id) if category_id else None
+    if market_id or category_id:
+        stmt = stats.counted(stmt, None, None)
+    if market_id:
+        stmt = stmt.where(Receipt.store.has(Store.market_id == market_id))
+    if category_id:
+        stmt = stmt.where(Receipt.items.any(ReceiptItem.product.has(in_category)))
     if status:
         stmt = stmt.where(Receipt.status == status)
     if store_id:
@@ -213,7 +222,12 @@ def list_receipts(status: str | None = None, store_id: int | None = None, q: str
         stmt = stmt.where(Receipt.items.any(ReceiptItem.raw_text.ilike(f'%{q}%')))
     stmt = stmt.order_by(Receipt.purchase_date.desc().nulls_first(), Receipt.purchase_time.desc().nulls_last(),
                          Receipt.id.desc()).limit(limit).offset(offset)
-    return [receipt_summary(r) for r in db.scalars(stmt)]
+    if not category_id:
+        return [receipt_summary(r) for r in db.scalars(stmt)]
+    inside = lambda i: i.product and (i.product.category_id == category_id
+                                      or (i.product.category_id or '').startswith(category_id + '.'))
+    return [{**receipt_summary(r), 'category_total': num(sum((i.paid_total or 0) for i in r.items if inside(i)))}
+            for r in db.scalars(stmt)]
 
 
 @router.get('/receipts/{receipt_id}')

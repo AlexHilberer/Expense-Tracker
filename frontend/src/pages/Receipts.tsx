@@ -1,21 +1,33 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
 import { api, eur, storeName } from '../api'
 import { Avatar } from '../components/Avatar'
 import { Icon } from '../components/Icon'
 import { StatusPill } from '../components/Status'
+import { rangeText } from '../period'
 
 const SOURCE: Record<string, string> = { pdf: 'PDF', manual: 'Manuell', demo: 'Demo' }
 type Filter = '' | 'needs_review' | 'duplicate' | 'mine'
+/** Drill-down from a market or category bar: its receipts in a date range. */
+export type ReceiptsSearch = { market?: string; cat?: string; from?: string; to?: string }
 
 export function Receipts() {
   const [filter, setFilter] = useState<Filter>('')
   const [q, setQ] = useState('')
   const me = useQuery({ queryKey: ['me'], queryFn: api.me }).data
   const sub = me?.user?.sub
-  const params = { status: filter === 'mine' ? '' : filter, added_by: filter === 'mine' ? sub : undefined, q, limit: 200 }
+  const drill = useSearch({ from: '/receipts' })
+  const nav = useNavigate({ from: '/receipts' })
+  const isDrill = !!(drill.market || drill.cat)
+  const markets = useQuery({ queryKey: ['markets'], queryFn: api.markets, staleTime: 30000, enabled: !!drill.market })
+  const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories, enabled: !!drill.cat })
+  const params = isDrill
+    ? { market_id: drill.market, category_id: drill.cat, date_from: drill.from, date_to: drill.to, limit: 500 }
+    : { status: filter === 'mine' ? '' : filter, added_by: filter === 'mine' ? sub : undefined, q, limit: 200 }
   const list = useQuery({ queryKey: ['receipts', params], queryFn: () => api.receipts(params) })
+  const drillName = drill.market ? markets.data?.find(m => String(m.id) === drill.market)?.name : cats.data?.find(c => c.id === drill.cat)?.name
+  const drillSum = (list.data ?? []).reduce((s, r) => s + ((drill.cat ? r.category_total : r.total) ?? 0), 0)
   const chips: [Filter, string][] = [['', 'Alle'], ['needs_review', 'Prüfen'], ['duplicate', 'Duplikate'], ...(sub ? [['mine', 'Von mir'] as [Filter, string]] : [])]
   return (
     <div className="space-y-4">
@@ -23,6 +35,16 @@ export function Receipts() {
         <h1 className="mr-auto text-2xl font-semibold tracking-tight md:text-3xl">Belege</h1>
         <Link to="/receipts/new" className="btn-light gap-1"><Icon name="plus" />Manuell</Link>
       </div>
+      {isDrill ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="flex min-w-0 items-center gap-1.5 rounded-full border border-violet-400/50 bg-violet-500/20 py-1 pl-3 pr-1 text-sm">
+            <Icon name={drill.market ? 'store' : 'tag'} className="size-4 shrink-0" />
+            <span className="break-words">{drillName ?? '…'}{drill.from && drill.to ? ` · ${rangeText(drill.from, drill.to)}` : ''}</span>
+            <button className="grid size-7 shrink-0 place-items-center text-muted" aria-label="Filter entfernen" onClick={() => void nav({ search: {} })}><Icon name="close" /></button>
+          </span>
+          <span className="text-sm text-muted">{list.data?.length ?? 0} Belege · Σ <b className="text-ink tabular-nums">{eur(drillSum)}</b></span>
+        </div>
+      ) : (
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-0 flex-1 basis-48">
           <Icon name="search" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
@@ -34,7 +56,7 @@ export function Receipts() {
             <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}
                     className={`whitespace-nowrap rounded-full border px-3 py-1.5 text-sm ${filter === k ? 'border-violet-400/50 bg-violet-500/20 text-ink' : 'border-line text-muted'}`}>{l}</button>))}
         </div>
-      </div>
+      </div>)}
       <div className="card !p-2">
         <ul className="divide-y divide-line">
           {(list.data ?? []).map(r => (
@@ -55,6 +77,7 @@ export function Receipts() {
                 <Avatar who={r.added_by} />
                 <div className="text-right">
                   <div className="font-medium tabular-nums">{eur(r.total, r.currency)}</div>
+                  {r.category_total != null && <div className="whitespace-nowrap text-xs text-muted">davon {eur(r.category_total, r.currency)}</div>}
                   {r.status !== 'done' && <StatusPill status={r.status} compact />}
                 </div>
               </Link>
@@ -62,8 +85,8 @@ export function Receipts() {
         </ul>
         {list.data?.length === 0 && (
           <p className="flex flex-col items-center gap-2 p-6 text-sm text-muted">
-            <Icon name="receipts" className="size-6" />Keine Belege{filter || q ? ' für diesen Filter' : ''}
-            {!filter && !q && <Link to="/" className="link">Beleg erfassen</Link>}
+            <Icon name="receipts" className="size-6" />Keine Belege{filter || q || isDrill ? ' für diesen Filter' : ''}
+            {!filter && !q && !isDrill && <Link to="/" className="link">Beleg erfassen</Link>}
           </p>)}
       </div>
     </div>
