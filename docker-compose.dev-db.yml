@@ -12,6 +12,7 @@ services:
     image: pgvector/pgvector:pg17
     container_name: expense-tracker-dev-db
     restart: unless-stopped
+    init: true  # Postgres as PID 1 takes every orphaned process for a crash and restarts
     environment:
       POSTGRES_USER: ${DEV_DB_USER:-expenses}
       POSTGRES_PASSWORD: ${DEV_DB_PASSWORD:-expenses}

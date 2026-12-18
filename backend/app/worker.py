@@ -9,7 +9,7 @@ from sqlalchemy import select, update
 
 from . import services
 from .config import get_settings
-from .db import SessionLocal
+from .db import SessionLocal, is_outage, retry_on_outage, wait_for_db
 from .models import Job
 from .storage import LocalStorage
 
@@ -18,11 +18,13 @@ MAX_ATTEMPTS = 3
 
 
 def claim(db) -> Job | None:
-    job = db.scalar(select(Job).where(Job.status == 'queued').order_by(Job.id).limit(1).with_for_update(skip_locked=True))
-    if job:
-        job.status, job.attempts = 'running', job.attempts + 1
-        db.commit()
-    return job
+    def attempt() -> Job | None:
+        job = db.scalar(select(Job).where(Job.status == 'queued').order_by(Job.id).limit(1).with_for_update(skip_locked=True))
+        if job:
+            job.status, job.attempts = 'running', job.attempts + 1
+            db.commit()
+        return job
+    return retry_on_outage(db, attempt)
 
 
 def run_one() -> bool:
@@ -34,6 +36,7 @@ def run_one() -> bool:
             return False
         job_id, kind, payload = job.id, job.kind, dict(job.payload)
     log.info('job %s %s %s', job_id, kind, payload)
+    outage = False
     try:
         with SessionLocal() as db:
             if kind == 'extract':
@@ -45,14 +48,26 @@ def run_one() -> bool:
         status, error = 'done', None
     except Exception as e:
         log.error('job %s failed: %s', job_id, e)
+        outage = is_outage(e)
         error = ''.join(traceback.format_exception(e))[-4000:]
         status = 'failed'
+
+    def finish() -> None:
+        with SessionLocal() as db:
+            job = db.get(Job, job_id)
+            if outage:  # the database failed, not the job: it goes back without using up a try
+                job.status, job.attempts = 'queued', job.attempts - 1
+            else:
+                if status == 'failed' and job.attempts < MAX_ATTEMPTS and kind == 'match':
+                    job.status = 'queued'   # transient LLM errors; extraction failures are shown to the user instead
+                else:
+                    job.status = status
+                job.error = error
+            db.commit()
+    if outage:
+        wait_for_db()
     with SessionLocal() as db:
-        job = db.get(Job, job_id)
-        if status == 'failed' and job.attempts < MAX_ATTEMPTS and kind == 'match':
-            status = 'queued'   # transient LLM errors; extraction failures are shown to the user instead
-        job.status, job.error = status, error
-        db.commit()
+        retry_on_outage(db, finish)
     return True
 
 

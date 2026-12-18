@@ -180,6 +180,10 @@ Receipt files are stored in the named volume `receipts`; `taxonomy/` and `store_
 so edits apply without a rebuild. The included GitHub Actions workflow deploys every push to `main` through a
 self-hosted runner.
 
+## Database outages
+
+When the connection to Postgres breaks or the server restarts after a crash, the worker looks once a minute, up to ten times, whether the database answers again (`db.wait_for_db`). It then repeats the step it was in. A job that was running when the database failed goes back to the queue without using up a try. Only after ten minutes without an answer does the step fail.
+
 ## Project structure
 
 ```
