@@ -5,6 +5,8 @@ services:
     # Homelab: the router's DNS does not know *.hilberer.dev; authentik is reached through the host (Caddy).
     extra_hosts:
       - "auth.hilberer.dev:host-gateway"
+      # Homelab: the LiteLLM gateway (LLM_ENDPOINT=http://host.docker.internal:8040/v1/responses) runs on the host.
+      - "host.docker.internal:host-gateway"
 
 networks:
   central_postgres:

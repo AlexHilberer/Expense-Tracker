@@ -139,7 +139,7 @@ All settings come from `.env` (see `.env.example`).
 |---|---|
 | `DATABASE_URL` | PostgreSQL connection, e.g. `postgresql+psycopg://user:pass@host:5432/expenses` |
 | `AZURE_DOCINT_ENDPOINT`, `AZURE_DOCINT_KEY` | Azure AI Document Intelligence resource |
-| `LLM_ENDPOINT`, `LLM_API_KEY` | Foundry Responses API URL and key |
+| `LLM_ENDPOINT`, `LLM_API_KEY` | Responses API URL and key: Foundry directly, or the LiteLLM gateway (`http://host.docker.internal:8040/v1/responses` with the app's LiteLLM key). Document Intelligence (`AZURE_DOCINT_*`) always goes to Azure directly, because the app needs its native result with words and coordinates |
 | `LLM_MODEL` | Model deployment used for extraction and matching |
 | `LLM_FALLBACK_MODEL` | Optional model for the second reading (default: `LLM_MODEL`) |
 | `LLM_REASONING_EFFORT` | Optional: `low`, `medium` or `high` |
