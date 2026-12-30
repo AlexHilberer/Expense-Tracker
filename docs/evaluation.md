@@ -58,6 +58,12 @@ printed. `--runs 3` repeats the model calls and reports the spread and the flip 
 differently between runs). The evaluation needs `mlflow-skinny` (`backend/requirements-eval.txt`), which the eval
 container installs on start.
 
+## Settings that were measured
+
+`LLM_REASONING_EFFORT` is `low` in production since 30 December 2026: no difference in quality on the reference, about
+16 % fewer tokens in the matching and a quarter less time in the extraction (see the journey). Measure a change of
+model or effort with `docker compose -f docker-compose.eval.yml --profile eval run --rm -e LLM_REASONING_EFFORT=<level> eval evaluate --runs 3`.
+
 ## Limits
 
 - About twenty receipts, mostly a few chains: the intervals are wide and the receipts of one chain resemble each other.

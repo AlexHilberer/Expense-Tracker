@@ -49,11 +49,13 @@ an article carries its code; a total line such as "Summe" is still ignored. Rece
 on dev, 1.00 on test. This is a deterministic fix (the confirmed state of that receipt now passes as well), so no
 reading changed; it avoids a needless review and a paid second reading from the image.
 
-### 3. Lower reasoning effort (`4a02ad65`) - no difference in quality, not adopted
+### 3. Lower reasoning effort (`4a02ad65`) - adopted for cost and time, quality unchanged
 With `LLM_REASONING_EFFORT=low` the leaf accuracy is 0.84 / 0.90 (baseline 0.86 / 0.91) and the category one level up
-0.89 / 0.92 (0.92 / 0.94): no difference. Tokens fall by about 16 % in the matching and 8 % in the extraction, the time
-of the extraction by about a quarter. The effort stays at the default for now; it is a setting in `.env`, a saving of
-cost and time without a measurable loss, to be decided by the owner.
+0.89 / 0.92 (0.92 / 0.94): no difference. Lines a person filed by hand: 0.58 / 0.77 (0.70 / 0.78); the dev value
+is 0.12 lower and sits on 11 lines, so it is a hint to look at again with more receipts, not a finding. Tokens fall by
+about 16 % in the matching and 8 % in the extraction, the time of the extraction by about a quarter.
+Quality counts as unchanged, so the setting was adopted for the saving: `LLM_REASONING_EFFORT=low` in the `.env` of the
+running app on 30 December 2026. To go back, remove the line and recreate the container.
 
 ### 4. A stronger model as a ceiling (`532a8e1e`) - no difference, never adopted
 The strongest model of the gateway, used only to see how far a better model would get on the same lines: leaf 0.83 / 0.93,
