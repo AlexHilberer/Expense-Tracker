@@ -74,6 +74,13 @@ def test_missing_vat_code_is_inferred_when_unique():
     assert c['status'] == 'pass' and 'Gurken->B' in c['detail']
 
 
+def test_a_vat_code_without_a_printed_rate_still_counts_when_an_article_carries_it():
+    rec = _receipt([_l('Milch', 1.89, 'B', ['R001']), _l('Spülmittel', 6.0, 'A', ['R003'])], 7.89,
+                   [{'code': 'A', 'rate': 19, 'gross': 6.0}, {'code': 'B', 'rate': None, 'gross': 1.89}])
+    c = {c['check']: c for c in validate.run(rec, ROWS)['checks']}['vat_per_rate']
+    assert c['status'] == 'pass', c
+
+
 def test_vat_total_line_is_not_a_vat_code():
     rec = _receipt([_l('Milch', 1.19, 'B', ['R001'])], 1.19,
                    [{'code': 'B', 'rate': 7, 'gross': 1.19}, {'code': 'Summe', 'rate': None, 'gross': 1.19}])

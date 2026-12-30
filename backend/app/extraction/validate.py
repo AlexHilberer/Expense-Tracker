@@ -86,9 +86,10 @@ def run(receipt: dict, rows: list[dict] | None) -> dict:
         results.append(_check('sum', 'pass' if ok else 'fail', f'Σ={s:.2f} total={total:.2f}',
                               rows=() if ok else total_rows))
 
-    # 3. per VAT rate; rows without a rate are the block's total line ('Summe'), not a VAT code
+    # 3. per VAT rate; rows without a rate are the block's total line ('Summe'), unless an article carries their code
+    line_codes = {_code(l.get('vat_code')) for l in lines}
     vat = {_code(v.get('code')): v.get('gross') for v in receipt.get('vat') or []
-           if v.get('gross') is not None and v.get('rate') is not None}
+           if v.get('gross') is not None and (v.get('rate') is not None or _code(v.get('code')) in line_codes)}
     vat.pop(None, None)
     if not vat:
         results.append(_check('vat_per_rate', 'skip', 'no VAT block'))
