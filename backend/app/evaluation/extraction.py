@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from .. import services
 from ..config import Settings
 from ..extraction import knowledge, llm, prompt, validate
+from ..extraction.validate import _code
 from ..extraction import rows as rowlib
 from ..models import ExtractionRun
 
@@ -57,7 +58,8 @@ def _line_flags(t: dict, p: dict) -> dict[str, bool]:
     unit_ok = _same(t['unit_price'], p['unit_price']) or ((t['unit_price'] is None or p['unit_price'] is None) and qty_ok and (t['quantity'] or 1) == 1)
     discounts = lambda x: sorted(round(float(d['amount']), 2) for d in x['discounts'] if not d['already_included'])
     return {'text': t['raw_text'] == p['raw_text'], 'quantity': qty_ok, 'unit_price': unit_ok, 'total': _same(t['line_total'], p['line_total'], 0.005),
-            'type': t['type'] == p['type'], 'discounts': discounts(t) == discounts(p)}
+            'type': t['type'] == p['type'], 'discounts': discounts(t) == discounts(p),
+            'vat_code': _code(t['vat_code']) == _code(p['vat_code'])}
 
 
 def score(truth: dict, pred: dict) -> dict:
@@ -70,7 +72,10 @@ def score(truth: dict, pred: dict) -> dict:
                       'ok': bool(flags) and all(v for k, v in flags.items() if k != 'text')})
     adjustments = sorted(round(float(a['amount']), 2) for a in truth['receipt_adjustments']) == \
         sorted(round(float(a['amount']), 2) for a in pred['receipt_adjustments'])
-    header = {'total': _same(truth['total'], pred['total'], 0.005), 'date': truth['date'] == pred['date']}
+    amounts = lambda x: sorted((x['method'], round(float(x['amount'] or 0), 2)) for x in x['payment_methods'])
+    vat = lambda x: sorted((_code(v['code']) or '', round(float(v['gross'] or 0), 2)) for v in x['vat'] if v['gross'] is not None)
+    header = {'total': _same(truth['total'], pred['total'], 0.005), 'date': truth['date'] == pred['date'],
+              'vat': vat(truth) == vat(pred), 'payment': amounts(truth) == amounts(pred)}
     extra = len(pred['lines']) - len(pairs)
     return {'header': header, 'lines': lines, 'extra_lines': extra, 'adjustments': adjustments,
             'ok': all(header.values()) and all(l['ok'] for l in lines) and extra == 0 and adjustments}
@@ -88,8 +93,10 @@ def summarize(scores: list[dict]) -> dict:
     out = {'receipts': metrics.share([s['ok'] for s in scores]),
            'header_total': metrics.share([s['header']['total'] for s in scores]),
            'header_date': metrics.share([s['header']['date'] for s in scores]),
+           'header_vat': metrics.share([s['header']['vat'] for s in scores]),
+           'header_payment': metrics.share([s['header']['payment'] for s in scores]),
            'adjustments': metrics.share([s['adjustments'] for s in scores]),
            'line_precision': precision, 'line_recall': recall, 'line_f1': f1, 'lines': len(lines)}
-    for key in ('ok', 'total', 'quantity', 'unit_price', 'type', 'discounts', 'text'):
+    for key in ('ok', 'total', 'quantity', 'unit_price', 'type', 'discounts', 'vat_code', 'text'):
         out[f'line_{key}'] = metrics.share([bool(l.get(key)) for l in lines])
     return out
