@@ -64,3 +64,4 @@ container installs on start.
 - The prompts were shaped on these receipts, so the extraction numbers are optimistic.
 - Categories depend on the person who filed the products. A line the person never looked at counts as correct.
 - Document Intelligence (the OCR) is outside the evaluation.
+- A value the person never changed is the model's earlier answer, so unchanged fields are a weak reference.
