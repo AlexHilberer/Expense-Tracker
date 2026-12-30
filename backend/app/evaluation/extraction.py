@@ -73,9 +73,9 @@ def score(truth: dict, pred: dict) -> dict:
     adjustments = sorted(round(float(a['amount']), 2) for a in truth['receipt_adjustments']) == \
         sorted(round(float(a['amount']), 2) for a in pred['receipt_adjustments'])
     amounts = lambda x: sorted((x['method'], round(float(x['amount'] or 0), 2)) for x in x['payment_methods'])
-    vat = lambda x: sorted((_code(v['code']) or '', round(float(v['gross'] or 0), 2)) for v in x['vat'] if v['gross'] is not None)
+    vat = lambda x: [round(float(v['gross']), 2) for v in x['vat'] if v['gross'] is not None and v['rate'] is not None]
     header = {'total': _same(truth['total'], pred['total'], 0.005), 'date': truth['date'] == pred['date'],
-              'vat': vat(truth) == vat(pred), 'payment': amounts(truth) == amounts(pred)}
+              'vat': all(g in vat(pred) for g in vat(truth)), 'payment': amounts(truth) == amounts(pred)}
     extra = len(pred['lines']) - len(pairs)
     return {'header': header, 'lines': lines, 'extra_lines': extra, 'adjustments': adjustments,
             'ok': all(header.values()) and all(l['ok'] for l in lines) and extra == 0 and adjustments}

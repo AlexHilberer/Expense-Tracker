@@ -26,7 +26,7 @@ def line(text, total, **extra):
 
 def receipt(lines, total=3.0, date='2026-12-01', adjustments=(), vat=(('A', 3.0),), payment=3.0):
     return {'lines': lines, 'total': total, 'date': date, 'receipt_adjustments': list(adjustments),
-            'vat': [{'code': c, 'gross': g} for c, g in vat], 'payment_methods': [{'method': 'card', 'amount': payment}]}
+            'vat': [{'code': c, 'rate': 7, 'gross': g} for c, g in vat], 'payment_methods': [{'method': 'card', 'amount': payment}]}
 
 
 def test_a_line_read_alike_scores_everything_and_a_receipt_is_ok_only_without_any_difference():
@@ -35,6 +35,9 @@ def test_a_line_read_alike_scores_everything_and_a_receipt_is_ok_only_without_an
     flawed = extraction.score(truth, receipt([line('Kakao 1l', 1.79), line('Brot', 1.21, type='deposit')], date='2026-12-02'))
     wrong_vat = extraction.score(truth, receipt([line('Kakao 1L', 1.79, vat_code='B'), line('Brot', 1.21)], vat=(('A', 1.21), ('B', 1.79))))
     assert not wrong_vat['ok'] and not wrong_vat['lines'][0]['ok'] and not wrong_vat['header']['vat'] and wrong_vat['header']['payment']
+    total_line = receipt([line('Kakao 1L', 1.79), line('Brot', 1.21)], vat=(('A', 3.0),))
+    total_line['vat'].append({'code': 'Summe', 'rate': None, 'gross': 3.0})
+    assert extraction.score(total_line, truth)['header']['vat'], 'a block line without a rate is not a VAT amount'
     assert not flawed['ok'] and not flawed['header']['date'] and flawed['lines'][0]['ok'] and not flawed['lines'][0]['text']
     assert flawed['lines'][1]['matched'] and not flawed['lines'][1]['type']
 
