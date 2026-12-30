@@ -1,0 +1,29 @@
+# Evaluation (by hand): asks the model again for the confirmed receipts and scores it. Runs against a COPY of the
+# database (see docs/evaluation.md), never against the live one.
+#
+#   docker compose -f docker-compose.eval.yml --profile eval run --rm eval evaluate --runs 3 [--tag-baseline]
+
+name: expense-tracker-eval
+
+services:
+  eval:
+    profiles: [eval]
+    image: expense-tracker:latest
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${DEV_DB_USER:-expenses}:${DEV_DB_PASSWORD:-expenses}@expense-tracker-dev-db:5432/${DEV_DB_NAME:-expenses}?options=-csearch_path%3Dexpense_tracker%2Cpublic
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-}
+    volumes:
+      - ./backend/app:/app/backend/app:ro
+      - ./taxonomy:/app/taxonomy:ro
+      - ./store_profiles:/app/store_profiles:ro
+      - ./backend/requirements-eval.txt:/app/backend/requirements-eval.txt:ro
+    entrypoint: ["sh", "-c", "pip install -q --user --disable-pip-version-check -r requirements-eval.txt && exec python -m app.cli \"$$@\"", "eval"]
+    networks: [devdb]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+networks:
+  devdb:
+    name: expense-tracker-dev-db_default
+    external: true

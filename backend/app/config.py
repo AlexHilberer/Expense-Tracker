@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     second_opinion: bool = True     # vision re-read when checks fail
     worker_enabled: bool = True     # run the job worker inside the API process
     worker_poll_seconds: float = 2.0
+    mlflow_tracking_uri: str = ''   # empty = the evaluation only prints
     examples_per_receipt: int = 1   # learned few-shot examples from verified receipts of the same store
 
     @property

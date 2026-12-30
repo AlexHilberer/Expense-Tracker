@@ -172,6 +172,7 @@ cd frontend && npm install && npm run dev              # UI on :5173, proxies /a
 | New migration | edit `backend/app/models.py`, then `.venv/bin/alembic revision --autogenerate -m "<message>"` |
 | Re-run matching | `python -m app.cli rematch` |
 | Re-file products after taxonomy edits | `python -m app.cli recategorize` |
+| Evaluate the model against confirmed receipts | `docker compose -f docker-compose.eval.yml --profile eval run --rm eval evaluate --runs 3` on a copy of the database, see [docs/evaluation.md](docs/evaluation.md) |
 
 ## Deployment
 

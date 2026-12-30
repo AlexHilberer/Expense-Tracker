@@ -2,7 +2,9 @@
   python -m app.cli rematch             re-run product matching + quantities for all receipts
   python -m app.cli recategorize        let the LLM re-file unconfirmed products after taxonomy changes
   python -m app.cli demo [--weeks N]    add made-up receipts (source 'demo') for trying out the dashboard
-  python -m app.cli demo --clear        remove them again"""
+  python -m app.cli demo --clear        remove them again
+  python -m app.cli evaluate [--runs N] [--extraction|--matching] [--tag-baseline] [--baseline RUN_ID] [--live]
+                                        score the model against the confirmed receipts (on a copy of the database, see docs/evaluation.md)"""
 import sys
 
 from sqlalchemy import select
@@ -24,6 +26,13 @@ def rematch() -> int:
 def main(args: list[str]) -> str:
     if args == ['rematch']:
         return f'queued matching for {rematch()} receipts (the worker processes them)'
+    if args[:1] == ['evaluate']:
+        from .evaluation.commands import evaluate
+        rest = args[1:]
+        runs = int(rest[rest.index('--runs') + 1]) if '--runs' in rest else 1
+        baseline = rest[rest.index('--baseline') + 1] if '--baseline' in rest else None
+        code = evaluate(runs, '--matching' not in rest, '--extraction' not in rest, '--tag-baseline' in rest, baseline, '--live' in rest)
+        return f'evaluation finished with code {code}'
     if args == ['recategorize']:
         with session_scope() as db:
             changes = matching.recategorize(db, get_settings())
