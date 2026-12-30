@@ -2,6 +2,7 @@ name: deploy
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 concurrency: deploy
 jobs:
   deploy:
@@ -14,4 +15,4 @@ jobs:
       - name: Sync files
         run: rsync -a --inplace --exclude .git ./ "$DEPLOY_PATH/"
       - name: Start
-        run: flock /home/pi/runner-work/.deploy.lock bash -c 'cd "$DEPLOY_PATH" && docker compose -f docker-compose.yml -f docker-compose.external-db.yml up -d --build --remove-orphans'
+        run: flock /home/pi/runner-work/.deploy.lock bash -c 'cd "$DEPLOY_PATH" && docker compose -f docker-compose.yml -f docker-compose.external-db.yml up -d --build --remove-orphans --wait --wait-timeout 300'
