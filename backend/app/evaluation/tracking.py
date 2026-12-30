@@ -43,6 +43,7 @@ def compare(report: dict, baseline: dict) -> dict[str, float]:
         diff, low, high = metrics.paired_bootstrap(a, b)
         out.update({_key('vs_baseline', task, 'accuracy_diff'): diff, _key('vs_baseline', task, 'diff_low'): low,
                     _key('vs_baseline', task, 'diff_high'): high, _key('vs_baseline', task, 'mcnemar_p'): metrics.mcnemar(a, b),
+                    _key('vs_baseline', task, 'verdict'): metrics.verdict(diff),
                     _key('vs_baseline', task, 'n'): len(keys)})
     return {k: float(v) for k, v in out.items()}
 

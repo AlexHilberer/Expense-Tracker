@@ -19,6 +19,10 @@ def test_metrics_follow_the_hand_calculation():
     assert metrics.mean_sd([1.0, 3.0]) == (2.0, math.sqrt(2))
 
 
+def test_a_difference_within_five_points_is_neither_better_nor_worse():
+    assert [metrics.verdict(d) for d in (0.051, 0.05, -0.04, 0.0, -0.051, math.nan)] == [1, 0, 0, 0, -1, 0]
+
+
 def line(text, total, **extra):
     return {'raw_text': text, 'type': 'product', 'quantity': None, 'unit': None, 'unit_price': None, 'line_total': total,
             'vat_code': 'A', 'discounts': [], **extra}
@@ -114,7 +118,7 @@ def test_the_paired_comparison_and_the_flat_metrics_for_mlflow():
     now = {'matching': {'item:1': ['a', 'a'], 'item:2': ['b', 'x'], 'item:3': ['c', 'c']}}
     before = {'matching': {'item:1': ['a', 'x'], 'item:2': ['b', 'x'], 'item:3': ['c', 'c'], 'item:4': ['d', 'd']}}
     out = tracking.compare({'predictions': now}, before)
-    assert out['vs_baseline.matching.n'] == 3 and round(out['vs_baseline.matching.accuracy_diff'], 2) == 0.33
+    assert out['vs_baseline.matching.n'] == 3 and round(out['vs_baseline.matching.accuracy_diff'], 2) == 0.33 and out['vs_baseline.matching.verdict'] == 1
     report = {'tasks': {'matching': {'cases': 4, 'splits': {'dev': {'runs': {'leaf': {'mean': 0.5, 'sd': 0.1}}, 'flip_rate': math.nan,
                                                                     'first_run': {'leaf': 0.5, 'receipts': {'value': 1, 'low': 0.6, 'high': 1.0, 'n': 3}}}}}}}
     flat = tracking.flat_metrics(report)

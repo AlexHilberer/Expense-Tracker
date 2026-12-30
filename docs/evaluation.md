@@ -34,9 +34,11 @@ final lines, amounts and products are the truth. Nothing is labelled by a model.
 ## Dev and test parts
 
 Receipts are split by a hash of their id: about 70 % dev, 30 % test. Tune on the dev part, look at dev errors
-only, and use the test part to accept a change. With about twenty receipts both parts are small, so every figure
-has a wide interval (Wilson, shown with the numbers) and there is no sealed holdout. Keep a change only when the
-difference is clear.
+only, and use the test part to accept a change. With about twenty receipts both parts are small and there is no
+sealed holdout, so the run-to-run spread is taken as **5 percentage points**: a difference inside ±0.05 is neither
+better nor worse (`metrics.verdict`, logged as `vs_baseline.<task>.verdict`). A change inside the band can still be
+kept for another reason (fewer tokens, a deterministic fix), but its quality is called unchanged. The Wilson
+intervals are shown next to the numbers.
 
 ## Running it
 

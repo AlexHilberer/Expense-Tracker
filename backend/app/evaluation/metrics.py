@@ -18,6 +18,14 @@ def wilson(hits: int, total: int, z: float = 1.96) -> tuple[float, float]:
     return centre - half, centre + half
 
 
+NOISE = 0.05   # a difference inside this band is neither better nor worse
+
+
+def verdict(difference: float, band: float = NOISE) -> int:
+    """1 better, -1 worse, 0 no difference: the run-to-run spread is taken as 5 percentage points."""
+    return 0 if math.isnan(difference) or abs(difference) <= band else (1 if difference > 0 else -1)
+
+
 def share(flags: list[bool]) -> dict[str, float]:
     """The share of true flags with its Wilson interval."""
     hits = sum(flags)
